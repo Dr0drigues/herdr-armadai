@@ -19,7 +19,7 @@ The mod is trusted code that runs with your rights and is not isolated. This is 
 - It opens a window (`openOverlay`) with the terminal you clicked, and closes it with its `Close` button.
 - It keeps the time each agent spends in each state in memory, since the mod started. Nothing is written to disk.
 
-It writes no file, uses no network, and starts no program other than `hc`, with the verbs `ls`, `get` and `read` only. A test of the content of `mods/armadai` refuses anything else.
+It writes no file, uses no network, and starts no program other than `hc`, with the verbs `ls`, `get` and `read` only. A test of the content of `mods/armadai` refuses anything else. This test reads the source text: it guards against an accidental drift, not against a hostile change, and it cannot see values computed while the mod runs. Read the code before installing a version you did not review.
 
 ## ArmadAI layer
 

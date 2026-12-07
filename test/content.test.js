@@ -22,6 +22,8 @@ const FORBIDDEN = [
   [/\beval\b/, "eval"],
   [/\bFunction\b/, "Function"],
   [/\bglobalThis\b/, "globalThis"],
+  [/\bconstructor\b/, "constructor"],
+  [/\bself\b/, "self"],
   [/sh -c/, "sh -c"],
   [/"-c"/, '"-c"'],
   [/fs\/promises/, "fs/promises"],
@@ -57,12 +59,12 @@ export function violations(files) {
       /\b(?:import|export)\s*\{[^}]*\}\s*from\s*"[^"]*";?/g,
       "",
     );
+    // No `as` in any import or export list, and no re-export outside host.js.
     if (
-      /\bimport\s*\{[^}]*\bas\b[^}]*\}\s*from\s*"\.\/host\.js"|\bimport\s*\*\s*as\b/.test(
-        text,
-      )
+      /\b(?:import|export)\s*(?:\{[^}]*\bas\b[^}]*\}|\*\s*as\b)/.test(text) ||
+      (name !== "host.js" && /\bexport\b[^;]*\bfrom\b/.test(text))
     )
-      out.push(`${name}: renamed import from host.js`);
+      out.push(`${name}: renamed import or export, or a re-export`);
     for (const word of ["hc", "exec", "run"]) {
       if (new RegExp(`\\b${word}\\b(?!\\s*\\()`).test(body))
         out.push(`${name}: ${word} used other than as a direct call`);
@@ -211,14 +213,35 @@ cases.push(
 );
 cases.push(
   [
+    "util.js",
+    'export { hc as look } from "./host.js";',
+    "util.js: renamed import or export, or a re-export",
+  ],
+  [
+    "agents.js",
+    'import { hc as h } from "./host";',
+    "agents.js: renamed import or export, or a re-export",
+  ],
+  [
+    "util.js",
+    'export { look } from "./other.js";',
+    "util.js: renamed import or export, or a re-export",
+  ],
+  [
+    "agents.js",
+    'const g = (() => {}).constructor("return this")();',
+    "agents.js: forbidden constructor",
+  ],
+  ["agents.js", 'self["fe" + "tch"]("x");', "agents.js: forbidden self"],
+  [
     "agents.js",
     'import { hc as h } from "./host.js";\nh(["send", "t1", "x"]);',
-    "agents.js: renamed import from host.js",
+    "agents.js: renamed import or export, or a re-export",
   ],
   [
     "agents.js",
     'import * as host from "./host.js";',
-    "agents.js: renamed import from host.js",
+    "agents.js: renamed import or export, or a re-export",
   ],
   [
     "agents.js",
