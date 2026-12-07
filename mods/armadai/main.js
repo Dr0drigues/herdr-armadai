@@ -3,7 +3,13 @@
 
 import { h_flex, v_flex } from "gpui-base";
 import { div, View } from "gpui-kit";
-import { claudeAgents, readTargets, snapshot } from "./agents.js";
+import {
+  claudeAgents,
+  isClaude,
+  pruneClaude,
+  readTargets,
+  snapshot,
+} from "./agents.js";
 import { MOD_NAME } from "./armadai-name.js";
 import {
   agents,
@@ -58,6 +64,7 @@ export default class ModView extends View {
     this.firstSeen = new Map();
     this.firstFinished = new Map();
     this.claude = {};
+    this.reading = false;
     this.clock = createStateClock();
     if (props()?.role === "titlebar" || checking()) return;
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
@@ -72,14 +79,22 @@ export default class ModView extends View {
   refreshClaude(cx) {
     if (checking()) return;
     if (window()?.visible === false) return;
-    const targets = claudeAgents(live().agents).map((a) => a.address);
+    if (this.reading) return; // a pass longer than the timer must not pile up
+    const rows = live().agents;
+    const targets = claudeAgents(rows).map((a) => a.address);
+    this.claude = pruneClaude(this.claude, rows);
+    this.reading = true;
     cx.spawn(async (cx) => {
-      for (const address of targets) {
-        try {
-          this.claude[address] = await this.loadClaude(address);
-        } catch {
-          this.claude[address] = { none: "absent" };
+      try {
+        for (const address of targets) {
+          try {
+            this.claude[address] = await this.loadClaude(address);
+          } catch {
+            this.claude[address] = { none: "absent" };
+          }
         }
+      } finally {
+        this.reading = false;
       }
       cx.notify();
     });
@@ -252,7 +267,7 @@ export default class ModView extends View {
       .child(
         div().flex_1().truncate().text_color(t.dim).child(stateTimes(totals)),
       );
-    if (a.programKey !== "claude") return row;
+    if (!isClaude(a)) return row;
     return v_flex()
       .child(row)
       .children(

@@ -1,6 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { claudeAgents, readTargets, snapshot } from "../mods/armadai/agents.js";
+import {
+  claudeAgents,
+  isClaude,
+  pruneClaude,
+  readTargets,
+  snapshot,
+} from "../mods/armadai/agents.js";
+
+test("isClaude is true for the key claude only", () => {
+  assert.equal(isClaude({ programKey: "claude" }), true);
+  assert.equal(isClaude({ programKey: "pi" }), false);
+  assert.equal(isClaude({ programKey: null }), false);
+});
+
+test("results of addresses that are no longer Claude Code agents are dropped", () => {
+  const rows = [
+    { address: "t1", programKey: "claude" },
+    { address: "t2", programKey: "pi" },
+  ];
+  const results = { t1: { a: 1 }, t2: { a: 2 }, t3: { a: 3 } };
+  assert.deepEqual(pruneClaude(results, rows), { t1: { a: 1 } });
+  assert.deepEqual(results, { t1: { a: 1 }, t2: { a: 2 }, t3: { a: 3 } });
+});
 
 const agent = (over) => ({
   address: "t1",

@@ -52,6 +52,18 @@ export function readTargets({ role, terminal, commands, max }) {
 }
 
 /** The agents on Claude Code: the Herdr program key is "claude". */
+export function isClaude(row) {
+  return row.programKey === "claude";
+}
+
 export function claudeAgents(rows) {
-  return rows.filter((a) => a.programKey === "claude");
+  return rows.filter(isClaude);
+}
+
+/** The results kept for the addresses that are still Claude Code agents; the others are dropped. */
+export function pruneClaude(results, rows) {
+  const keep = new Set(claudeAgents(rows).map((a) => a.address));
+  return Object.fromEntries(
+    Object.entries(results).filter(([a]) => keep.has(a)),
+  );
 }
