@@ -19,6 +19,7 @@ export function snapshot({ agents, terminals, panes, now }) {
     since: a.since ?? null,
     inStateMs: a.since == null ? null : now - a.since,
     programName: a.program?.name ?? null,
+    programKey: a.program?.key ?? null,
     cwd: cwds.get(a.pane) ?? null,
   }));
   // A command is a terminal with a parent that agents() does not list (measured with herdr-app 0.1.20).
@@ -48,4 +49,9 @@ export function readTargets({ role, terminal, commands, max }) {
     .filter((c) => c.running)
     .slice(0, max)
     .map((c) => c.address);
+}
+
+/** The agents on Claude Code: the Herdr program key is "claude". */
+export function claudeAgents(rows) {
+  return rows.filter((a) => a.programKey === "claude");
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readTargets, snapshot } from "../mods/armadai/agents.js";
+import { claudeAgents, readTargets, snapshot } from "../mods/armadai/agents.js";
 
 const agent = (over) => ({
   address: "t1",
@@ -108,6 +108,24 @@ test("an agent row takes its cwd from its pane, its name from the pane name then
   assert.equal(agents[0].name, "named");
   assert.equal(agents[1].name, "titled");
   assert.equal(agents[0].programName, "Claude Code");
+});
+
+test("only agents whose program key is claude run Claude Code", () => {
+  const { agents } = snapshot({
+    agents: [
+      agent({ address: "t1", program: { name: "Claude Code", key: "claude" } }),
+      agent({ address: "t2", program: { name: "Pi", key: "pi" } }),
+      agent({ address: "t3", program: { name: "Claude Code" } }),
+      agent({ address: "t4", program: undefined }),
+    ],
+    terminals: [],
+    panes: [],
+    now: 9000,
+  });
+  assert.deepEqual(
+    claudeAgents(agents).map((a) => a.address),
+    ["t1"],
+  );
 });
 
 test("an empty title falls back to the address", () => {
