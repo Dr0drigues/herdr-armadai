@@ -9,10 +9,13 @@ import {
   agents,
   checking,
   closeOverlay,
+  exec,
   hc,
+  home,
   openOverlay,
   panes,
   props,
+  readTextFile,
   terminals,
   theme,
   window,
@@ -28,6 +31,7 @@ import {
   windowTitle,
 } from "./labels.js";
 import { commandDuration, createStateClock, tick } from "./metrics.js";
+import { metricsFor, sessionFile } from "./sessions.js";
 
 const REFRESH_MS = 3000;
 const SCREEN_LINES = "40";
@@ -75,6 +79,24 @@ export default class ModView extends View {
         }
       }
       cx.notify();
+    });
+  }
+
+  /**
+   * Token counts and model name of the Claude Code session in a terminal, or `{none: "absent"}`.
+   * Reads the session file of the foreground pid and the last 4 MiB of its transcript; nothing else.
+   */
+  async loadClaude(address) {
+    if (checking()) return { none: "absent" };
+    const configDir = `${home()}/.claude`;
+    return metricsFor(address, {
+      configDir,
+      get: async (a) => (await hc(["get", a, "--json"])).stdout,
+      read: (pid) => readTextFile(sessionFile(configDir, pid)),
+      tail: async (path) => {
+        const r = await exec("tail", ["-c", "4194304", path]);
+        return r.code === 0 ? r.stdout : null;
+      },
     });
   }
 

@@ -18,9 +18,10 @@ The mod is trusted code that runs with your rights and is not isolated. This is 
 - It runs `hc read <terminal> --lines 40`, every 3 seconds, for each long command that is running (at most 8), to show its last lines. It does so only while the Herdr window is visible.
 - While a terminal's window is open, it also runs `hc read <terminal> --lines 40` every 3 seconds for that terminal (an agent or a command), to show its last lines under it, only while the Herdr window is visible, and stops when you close the window.
 - It opens a window (`openOverlay`) with the terminal you clicked, and closes it with its `Close` button.
+- For an agent that runs Claude Code, it reads `~/.claude/sessions/<pid>.json` for the pid in the foreground of the agent's terminal (to get the session id and folder), then runs `tail -c 4194304` on that session's transcript in `~/.claude/projects/`. It keeps only numbers (token counts, cost) and the model name; the text of the conversation is not kept or shown. The format of transcripts is not documented by Anthropic and changes between Claude Code versions: a key it does not find shows as the absent value.
 - It keeps the time each agent spends in each state in memory, since the mod started. Nothing is written to disk.
 
-It writes no file, uses no network, and starts no program other than `hc`, with the verbs `ls`, `get` and `read` only. A test of the content of `mods/armadai` refuses anything else. This test reads the source text: it guards against an accidental drift, not against a hostile change, and it cannot see values computed while the mod runs. Read the code before installing a version you did not review.
+It writes no file, uses no network, and starts no program other than `hc`, with the verbs `ls`, `get` and `read` only, and `tail -c 4194304` on a transcript. A test of the content of `mods/armadai` refuses anything else. This test reads the source text: it guards against an accidental drift, not against a hostile change, and it cannot see values computed while the mod runs. Read the code before installing a version you did not review.
 
 ## ArmadAI layer
 

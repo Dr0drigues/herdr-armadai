@@ -15,6 +15,8 @@ function calls(text, name) {
   }));
 }
 
+const EXEC_TAIL = /\bexec\("tail", \["-c", "4194304", [A-Za-z_]\w*\]\)/g;
+
 const FORBIDDEN = [
   [/\bfetch\b/, "fetch"],
   [/\bwriteTextFile\b/, "writeTextFile"],
@@ -41,7 +43,9 @@ function guardViolations(name, source) {
   const out = [];
   starts.forEach((start, i) => {
     const chunk = text.slice(start, starts[i + 1] ?? text.length);
-    for (const m of chunk.matchAll(/\b(hc|openOverlay)\s*\(/g)) {
+    for (const m of chunk.matchAll(
+      /\b(hc|openOverlay|exec|readTextFile)\s*\(/g,
+    )) {
       if (!/if \(checking\(\)\) return/.test(chunk.slice(0, m.index)))
         out.push(
           `${name}: ${m[1]} call not behind checking(): ${chunk.slice(m.index, m.index + 40)}`,
@@ -54,7 +58,10 @@ function guardViolations(name, source) {
 /** @param {Record<string, string>} files name -> text. Returns one line per violation, naming the file. */
 export function violations(files) {
   const out = [];
-  for (const [name, text] of Object.entries(files)) {
+  for (const [name, raw] of Object.entries(files)) {
+    // The one exec form, in main.js only: read the tail of a transcript. It is removed from the text
+    // first, so every other rule (including no "-c") applies to what is left. checking() still guards it.
+    const text = name === "main.js" ? raw.replace(EXEC_TAIL, "") : raw;
     for (const [re, label] of FORBIDDEN) {
       if (re.test(text)) out.push(`${name}: forbidden ${label}`);
     }
@@ -74,14 +81,18 @@ export function violations(files) {
       if (new RegExp(`\\b${word}\\b(?!\\s*\\()`).test(body))
         out.push(`${name}: ${word} used other than as a direct call`);
     }
-    // readTextFile is closed in M1: a later task opens it with an explicit list of sources.
-    if (/\breadTextFile\b/.test(body))
+    // readTextFile is open for one source, in main.js only: the session file of a pid.
+    const reads =
+      name === "main.js"
+        ? body.replace(/\breadTextFile\(sessionFile\(/g, "")
+        : body;
+    if (/\breadTextFile\b/.test(reads))
       out.push(`${name}: forbidden readTextFile`);
     for (const c of calls(text, "hc")) {
       if (!c.ok('\\[\\s*"(ls|get|read)"'))
         out.push(`${name}: hc verb not in ls|get|read: ${c.head}`);
     }
-    // exec is closed in M1, like readTextFile: a later task opens it with an explicit list of commands.
+    // Any exec left after the exact tail form was removed is refused.
     if (/\bexec\s*\(/.test(body)) out.push(`${name}: forbidden exec`);
     for (const c of calls(text, "run")) {
       if (!c.ok('"(terminal\\.peek|agent\\.focus)"'))
@@ -89,7 +100,7 @@ export function violations(files) {
           `${name}: run command not in terminal.peek|agent.focus: ${c.head}`,
         );
     }
-    if (name === "main.js") out.push(...guardViolations(name, text));
+    if (name === "main.js") out.push(...guardViolations(name, raw));
     const hostImport =
       /\bfrom\s*"(herdr|gpui-kit|gpui-base|gpui-shell)"|\bimport\s*"(herdr|gpui-kit|gpui-base|gpui-shell)"/;
     if (hostImport.test(text) && name !== "main.js" && name !== "host.js") {
@@ -209,7 +220,11 @@ cases.push(
     `class V {\n  a() {\n    ${GUARD}\n  }\n  b() {\n    openOverlay({});\n  }\n}`,
     "main.js: openOverlay call not behind checking(): openOverlay({});\n  }\n}",
   ],
-  ["main.js", 'exec("tail", []);', "main.js: forbidden exec"],
+  [
+    "main.js",
+    `class V {\n  a() {\n    ${GUARD}\n    exec("tail", []);\n  }\n}`,
+    "main.js: forbidden exec",
+  ],
 );
 cases.push(
   [
@@ -307,6 +322,78 @@ for (const [name, text, expected] of cases) {
     assert.deepEqual(violations({ [name]: text }), [expected]);
   });
 }
+
+const TAIL = 'exec("tail", ["-c", "4194304", path])';
+const inMain = (call) =>
+  `class V {\n  a() {\n    ${GUARD}\n    return ${call};\n  }\n}`;
+
+test("accepts the one exec form, and the session file read, in a guarded main.js", () => {
+  const text = `class V {\n  a() {\n    ${GUARD}\n    readTextFile(sessionFile(c, p));\n    return ${TAIL};\n  }\n}`;
+  assert.deepEqual(violations({ "main.js": text }), []);
+});
+
+test("refuses every exec that is not exactly the tail form", () => {
+  const bad = [
+    'exec("tail", ["-c", "4194303", path])',
+    'exec("tail", ["-n", "4194304", path])',
+    'exec("cat", ["-c", "4194304", path])',
+    'exec("tail", ["-c", "4194304", path, "-f"])',
+    'exec("tail", ["-c", "4194304", "/etc/hosts"])',
+    'exec("tail", ["-c", "4194304", path], { cwd: "/" })',
+  ];
+  for (const call of bad)
+    assert.ok(
+      violations({ "main.js": inMain(call) }).includes(
+        "main.js: forbidden exec",
+      ),
+      call,
+    );
+});
+
+test('the tail form does not open "-c" anywhere else', () => {
+  const text = `${inMain(TAIL)}\ngo(["-c", "x"]);`;
+  assert.deepEqual(violations({ "main.js": text }), [
+    'main.js: forbidden "-c"',
+  ]);
+});
+
+test("the tail form is refused outside main.js", () => {
+  const v = violations({ "agents.js": `${TAIL};` });
+  assert.ok(v.includes("agents.js: forbidden exec"));
+  assert.ok(v.includes('agents.js: forbidden "-c"'));
+});
+
+test("the tail form is refused outside the checking() guard", () => {
+  const body = `${TAIL};\n  }\n}`;
+  assert.deepEqual(
+    violations({ "main.js": `class V {\n  a() {\n    ${body}` }),
+    [`main.js: exec call not behind checking(): ${body.slice(0, 40)}`],
+  );
+});
+
+test("readTextFile is open for the session file in main.js and nothing else", () => {
+  const read = (arg) => inMain(`readTextFile(${arg})`);
+  assert.ok(
+    violations({ "main.js": read('"/etc/hosts"') }).includes(
+      "main.js: forbidden readTextFile",
+    ),
+  );
+  assert.ok(
+    violations({ "main.js": inMain("readTextFile") }).includes(
+      "main.js: forbidden readTextFile",
+    ),
+  );
+  assert.ok(
+    violations({ "agents.js": "readTextFile(sessionFile(c, p));" }).includes(
+      "agents.js: forbidden readTextFile",
+    ),
+  );
+  const unguarded =
+    "class V {\n  a() {\n    readTextFile(sessionFile(c, p));\n  }\n}";
+  assert.deepEqual(violations({ "main.js": unguarded }), [
+    "main.js: readTextFile call not behind checking(): readTextFile(sessionFile(c, p));\n  }\n}",
+  ]);
+});
 
 test("accepts the allowed calls, and the host import in host.js and main.js", () => {
   const ok =
