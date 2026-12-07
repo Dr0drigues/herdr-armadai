@@ -42,3 +42,16 @@ test("the first seen time stands in for a missing start, else the duration is un
   const noEnd = { running: false, startedMs: 1000, endedMs: null };
   assert.equal(commandDuration(noEnd, 7000), null);
 });
+
+test("a command with no end time stops at the first instant it was seen finished", () => {
+  const row = { running: false, startedMs: 1000, endedMs: null };
+  assert.equal(commandDuration(row, 99999, null, 6100), 5100);
+  const noStart = { running: false, startedMs: null, endedMs: null };
+  assert.equal(commandDuration(noStart, 99999, 2500, 6100), 3600);
+});
+
+test("the end time Herdr gives wins over the first instant seen finished", () => {
+  const row = { running: false, startedMs: 1000, endedMs: 4321 };
+  assert.equal(commandDuration(row, 99999, null, 6100), 3321);
+  assert.equal(commandDuration({ ...row, endedMs: null }, 99999), null);
+});

@@ -50,6 +50,7 @@ export default class ArmadaiView extends View {
   init(p, cx) {
     this.screens = {};
     this.firstSeen = new Map();
+    this.firstFinished = new Map();
     this.clock = createStateClock();
     if (p?.role === "titlebar" || checking()) return;
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
@@ -68,7 +69,7 @@ export default class ArmadaiView extends View {
           const r = await hc(["read", c.address, "--lines", SCREEN_LINES]);
           this.screens[c.address] = r.stdout;
         } catch {
-          // a terminal that went away or an hc that cannot start: keep the last screen
+          // a terminal that went away or a read that cannot start: keep the last screen
         }
       }
       cx.notify();
@@ -142,7 +143,14 @@ export default class ArmadaiView extends View {
 
   commandRow(t, c, now) {
     if (!this.firstSeen.has(c.address)) this.firstSeen.set(c.address, now);
-    const duration = commandDuration(c, now, this.firstSeen.get(c.address));
+    if (!c.running && !this.firstFinished.has(c.address))
+      this.firstFinished.set(c.address, now);
+    const duration = commandDuration(
+      c,
+      now,
+      this.firstSeen.get(c.address),
+      this.firstFinished.get(c.address),
+    );
     const screen = this.screens[c.address];
     return v_flex()
       .id(`command-${c.address}`)

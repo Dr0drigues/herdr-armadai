@@ -14,7 +14,7 @@ export function snapshot({ agents, terminals, panes, now }) {
   const agentSet = new Set(agents.map((a) => a.address));
   const rows = agents.map((a) => ({
     address: a.address,
-    name: a.pane_name ?? a.title ?? a.address,
+    name: a.pane_name || a.title || a.address,
     status: a.status,
     since: a.since ?? null,
     inStateMs: a.since == null ? null : now - a.since,

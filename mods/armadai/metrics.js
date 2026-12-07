@@ -22,11 +22,17 @@ export function tick(clock, agents, now) {
 }
 
 /**
- * Milliseconds a command has run. The start is created_ms when Herdr gives it, else
- * `firstSeenMs` (when the mod first saw it). A finished command stops at its end; null when unknown.
+ * Milliseconds a command has taken. The start is created_ms when Herdr gives it, else `firstSeenMs`
+ * (when the mod first saw it). The end of a finished command is finished_ms, else `firstFinishedMs`
+ * (when the mod first saw it finished). Null when either is unknown.
  */
-export function commandDuration(row, now, firstSeenMs = null) {
+export function commandDuration(
+  row,
+  now,
+  firstSeenMs = null,
+  firstFinishedMs = null,
+) {
   const start = row.startedMs ?? firstSeenMs;
-  const end = row.running ? now : row.endedMs;
+  const end = row.running ? now : (row.endedMs ?? firstFinishedMs);
   return start == null || end == null ? null : end - start;
 }

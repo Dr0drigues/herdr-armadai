@@ -109,3 +109,13 @@ test("an agent row takes its cwd from its pane, its name from the pane name then
   assert.equal(agents[1].name, "titled");
   assert.equal(agents[0].programName, "Claude Code");
 });
+
+test("an empty title falls back to the address", () => {
+  const { agents } = snapshot({
+    agents: [agent({ address: "t5", pane_name: "", title: "" })],
+    terminals: [],
+    panes: [],
+    now: 9000,
+  });
+  assert.equal(agents[0].name, "t5");
+});

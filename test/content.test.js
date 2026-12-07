@@ -18,7 +18,10 @@ function calls(text, name) {
 const FORBIDDEN = [
   [/\bfetch\b/, "fetch"],
   [/\bwriteTextFile\b/, "writeTextFile"],
-  [/localStorage\.setItem/, "localStorage.setItem"],
+  [/\blocalStorage\b/, "localStorage"],
+  [/\beval\b/, "eval"],
+  [/\bFunction\b/, "Function"],
+  [/\bglobalThis\b/, "globalThis"],
   [/sh -c/, "sh -c"],
   [/"-c"/, '"-c"'],
   [/fs\/promises/, "fs/promises"],
@@ -49,6 +52,24 @@ export function violations(files) {
     for (const [re, label] of FORBIDDEN) {
       if (re.test(text)) out.push(`${name}: forbidden ${label}`);
     }
+    // Import and export lists name the host functions without using them; everything else is checked.
+    const body = text.replace(
+      /\b(?:import|export)\s*\{[^}]*\}\s*from\s*"[^"]*";?/g,
+      "",
+    );
+    if (
+      /\bimport\s*\{[^}]*\bas\b[^}]*\}\s*from\s*"\.\/host\.js"|\bimport\s*\*\s*as\b/.test(
+        text,
+      )
+    )
+      out.push(`${name}: renamed import from host.js`);
+    for (const word of ["hc", "exec", "run"]) {
+      if (new RegExp(`\\b${word}\\b(?!\\s*\\()`).test(body))
+        out.push(`${name}: ${word} used other than as a direct call`);
+    }
+    // readTextFile is closed in M1: a later task opens it with an explicit list of sources.
+    if (/\breadTextFile\b/.test(body))
+      out.push(`${name}: forbidden readTextFile`);
     for (const c of calls(text, "hc")) {
       if (!c.ok('\\[\\s*"(ls|get|read)"'))
         out.push(`${name}: hc verb not in ls|get|read: ${c.head}`);
@@ -65,7 +86,7 @@ export function violations(files) {
     }
     if (name === "main.js") out.push(...guardViolations(name, text));
     const hostImport =
-      /\bfrom\s*"(herdr|gpui-kit|gpui-shell)"|\bimport\s*"(herdr|gpui-kit|gpui-shell)"/;
+      /\bfrom\s*"(herdr|gpui-kit|gpui-base|gpui-shell)"|\bimport\s*"(herdr|gpui-kit|gpui-base|gpui-shell)"/;
     if (hostImport.test(text) && name !== "main.js" && name !== "host.js") {
       out.push(`${name}: imports herdr or gpui-kit`);
     }
@@ -77,14 +98,52 @@ export function violations(files) {
   return out;
 }
 
+/** One line per entry that is not a plain .js, .json or .svg file: nothing is skipped in silence. */
+export function entryViolations(entries) {
+  return entries
+    .filter((e) => !(e.file && /^[^.].*\.(js|json|svg)$/.test(e.name)))
+    .map((e) => `${e.name}: not a plain .js, .json or .svg file`);
+}
+
+function readEntries() {
+  return readdirSync(MOD, { withFileTypes: true }).map((d) => ({
+    name: d.name,
+    file: d.isFile(),
+  }));
+}
+
 function readMod() {
   const files = {};
-  for (const name of readdirSync(MOD)) {
-    if (/\.(js|json|svg)$/.test(name))
-      files[name] = readFileSync(join(MOD, name), "utf8");
+  for (const e of readEntries()) {
+    if (entryViolations([e]).length === 0)
+      files[e.name] = readFileSync(join(MOD, e.name), "utf8");
   }
   return files;
 }
+
+test("every entry of the mod folder is a plain file the checks read", () => {
+  assert.deepEqual(entryViolations(readEntries()), []);
+});
+
+test("entries other than plain .js, .json or .svg files are refused", () => {
+  const entries = [
+    { name: "ok.js", file: true },
+    { name: "mod.json", file: true },
+    { name: "icon.svg", file: true },
+    { name: "extra.mjs", file: true },
+    { name: "lib", file: false },
+    { name: "linked.js", file: false },
+    { name: ".hidden.js", file: true },
+    { name: "notes.txt", file: true },
+  ];
+  assert.deepEqual(entryViolations(entries), [
+    "extra.mjs: not a plain .js, .json or .svg file",
+    "lib: not a plain .js, .json or .svg file",
+    "linked.js: not a plain .js, .json or .svg file",
+    ".hidden.js: not a plain .js, .json or .svg file",
+    "notes.txt: not a plain .js, .json or .svg file",
+  ]);
+});
 
 test("the mod folder is read and holds the core files", () => {
   const names = Object.keys(readMod());
@@ -148,6 +207,56 @@ cases.push(
     "main.js",
     'exec("tail", []);',
     'main.js: exec call not behind checking(): exec("tail", []);',
+  ],
+);
+cases.push(
+  [
+    "agents.js",
+    'import { hc as h } from "./host.js";\nh(["send", "t1", "x"]);',
+    "agents.js: renamed import from host.js",
+  ],
+  [
+    "agents.js",
+    'import * as host from "./host.js";',
+    "agents.js: renamed import from host.js",
+  ],
+  [
+    "agents.js",
+    "const h = hc;",
+    "agents.js: hc used other than as a direct call",
+  ],
+  [
+    "agents.js",
+    "hc.call(null, []);",
+    "agents.js: hc used other than as a direct call",
+  ],
+  [
+    "agents.js",
+    "const h = exec;",
+    "agents.js: exec used other than as a direct call",
+  ],
+  [
+    "agents.js",
+    "const h = run;",
+    "agents.js: run used other than as a direct call",
+  ],
+  ["agents.js", "const r = readTextFile;", "agents.js: forbidden readTextFile"],
+  [
+    "agents.js",
+    'readTextFile("/etc/hosts");',
+    "agents.js: forbidden readTextFile",
+  ],
+  ["agents.js", 'eval("fe" + "tch(1)");', "agents.js: forbidden eval"],
+  ["agents.js", 'new Function("return 1");', "agents.js: forbidden Function"],
+  [
+    "agents.js",
+    'globalThis["fe" + "tch"]("x");',
+    "agents.js: forbidden globalThis",
+  ],
+  [
+    "agents.js",
+    'localStorage["setItem"]("k", "v");',
+    "agents.js: forbidden localStorage",
   ],
 );
 for (const [name, text, expected] of cases) {
