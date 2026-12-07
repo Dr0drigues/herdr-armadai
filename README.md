@@ -14,7 +14,7 @@ The Herdr interface the mod relies on was measured with herdr-app 0.1.20 and hc 
 
 The mod is trusted code that runs with your rights and is not isolated. This is everything the core does outside its own folder:
 
-- It reads Herdr's live lists (`agents()`, `terminals()`, `panes()`) and the theme. Nothing is polled for these.
+- It reads Herdr's live lists (`agents()`, `terminals()`, `panes()`) and the theme. It rereads them every 3 seconds, in memory, without starting any program.
 - It runs `hc read <terminal> --lines 40`, every 3 seconds, for each long command that is running (at most 8), to show its last lines. It does so only while the Herdr window is visible.
 - It opens a window (`openOverlay`) with the terminal you clicked, and closes it with its `Close` button.
 - It keeps the time each agent spends in each state in memory, since the mod started. Nothing is written to disk.

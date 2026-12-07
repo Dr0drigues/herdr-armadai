@@ -31,7 +31,11 @@ const FORBIDDEN = [
 ];
 
 /** In main.js, each exec, hc and openOverlay call sits in a function that first returns when checking() is true. */
-function guardViolations(name, text) {
+function guardViolations(name, source) {
+  // Comments are blanked (same length), so a guard quoted in a comment does not count.
+  const text = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (c) =>
+    c.replace(/[^\n]/g, " "),
+  );
   const header = /^(?: {2})?(?:async )?(?:function )?\w+\([^)]*\)\s*\{$/gm;
   const starts = [0, ...[...text.matchAll(header)].map((m) => m.index)];
   const out = [];
@@ -195,6 +199,11 @@ const cases = [
 ];
 const GUARD = "if (checking()) return;";
 cases.push(
+  [
+    "main.js",
+    `class V {\n  a() {\n    // ${GUARD}\n    hc(["read", t]);\n  }\n}`,
+    'main.js: hc call not behind checking(): hc(["read", t]);\n  }\n}',
+  ],
   [
     "main.js",
     'class V {\n  a() {\n    hc(["read", t]);\n  }\n}',

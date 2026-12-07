@@ -6,6 +6,8 @@ export const SECTIONS = {
   commands: "Long commands",
   metrics: "Metrics",
 };
+/** The window's close button. */
+export const CLOSE = "Close";
 export const STATES = ["working", "blocked", "done", "idle"];
 
 /** `running`, `finished (exit <n>)`, or `finished` when the exit code is not known. */

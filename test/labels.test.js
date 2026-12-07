@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   ABSENT,
+  CLOSE,
   commandName,
   commandState,
   formatDuration,
@@ -17,6 +18,7 @@ test("section names and the absent value are the words of Q4", () => {
     metrics: "Metrics",
   });
   assert.equal(ABSENT, "—");
+  assert.equal(CLOSE, "Close");
 });
 
 test("a command is running, finished (exit <n>), or finished without a known code", () => {

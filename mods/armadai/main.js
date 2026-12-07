@@ -18,6 +18,7 @@ import {
 } from "./host.js";
 import {
   ABSENT,
+  CLOSE,
   commandName,
   commandState,
   formatDuration,
@@ -231,7 +232,7 @@ export default class ArmadaiView extends View {
           .cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => closeOverlay(overlay))
-          .child("Close"),
+          .child(CLOSE),
       );
   }
 
