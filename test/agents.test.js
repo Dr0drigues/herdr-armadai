@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { snapshot } from "../mods/armadai/agents.js";
+
+const agent = (over) => ({
+  address: "t1",
+  pane: "p1",
+  status: "working",
+  since: 4000,
+  title: "title-1",
+  pane_name: null,
+  program: { name: "Claude Code" },
+  ...over,
+});
+const term = (over) => ({ address: "t9", state: "live", ...over });
+
+test("a parented terminal absent from agents() is a command, an agent never is", () => {
+  const { agents, commands } = snapshot({
+    agents: [agent({ address: "t1" }), agent({ address: "t2", pane: "p2" })],
+    terminals: [
+      term({ address: "t1", parent: "t0" }),
+      term({ address: "t2", parent: "t0" }),
+      term({ address: "t7", parent: "t1", argv: ["sleep", "8"] }),
+      term({ address: "t8" }),
+    ],
+    panes: [],
+    now: 9000,
+  });
+  assert.deepEqual(
+    agents.map((a) => a.address),
+    ["t1", "t2"],
+  );
+  assert.deepEqual(
+    commands.map((c) => c.address),
+    ["t7"],
+  );
+});
+
+test("a command carries parent, argv, labels and its running flag", () => {
+  const { commands } = snapshot({
+    agents: [],
+    terminals: [
+      term({
+        address: "t7",
+        parent: "t1",
+        argv: ["sleep", "8"],
+        labels: { k: "v" },
+        created_ms: 1111,
+      }),
+      term({
+        address: "t8",
+        parent: "t1",
+        state: "finished",
+        finished_ms: 2222,
+      }),
+    ],
+    panes: [],
+    now: 9000,
+  });
+  assert.deepEqual(commands[0], {
+    address: "t7",
+    parent: "t1",
+    argv: ["sleep", "8"],
+    state: "live",
+    startedMs: 1111,
+    endedMs: null,
+    running: true,
+    labels: { k: "v" },
+  });
+  assert.equal(commands[1].running, false);
+  assert.equal(commands[1].endedMs, 2222);
+  assert.deepEqual(commands[1].labels, {});
+});
+
+test("inStateMs is now - since, and a null since stays null", () => {
+  const { agents } = snapshot({
+    agents: [
+      agent({ address: "t1", since: 4000 }),
+      agent({ address: "t2", since: null }),
+    ],
+    terminals: [],
+    panes: [],
+    now: 9250,
+  });
+  assert.equal(agents[0].inStateMs, 5250);
+  assert.equal(agents[1].inStateMs, null);
+  assert.equal(agents[1].since, null);
+});
+
+test("an agent row takes its cwd from its pane, its name from the pane name then the title", () => {
+  const { agents } = snapshot({
+    agents: [
+      agent({ address: "t1", pane: "p1", pane_name: "named" }),
+      agent({ address: "t2", pane: "p2", title: "titled" }),
+    ],
+    terminals: [],
+    panes: [
+      { pane: "p1", cwd: "/work/one" },
+      { pane: "p2", cwd: "/work/two" },
+    ],
+    now: 9000,
+  });
+  assert.equal(agents[0].cwd, "/work/one");
+  assert.equal(agents[1].cwd, "/work/two");
+  assert.equal(agents[0].name, "named");
+  assert.equal(agents[1].name, "titled");
+  assert.equal(agents[0].programName, "Claude Code");
+});
