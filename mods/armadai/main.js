@@ -84,20 +84,25 @@ export default class ModView extends View {
     const targets = claudeAgents(rows).map((a) => a.address);
     this.claude = pruneClaude(this.claude, rows);
     this.reading = true;
-    cx.spawn(async (cx) => {
-      try {
-        for (const address of targets) {
-          try {
-            this.claude[address] = await this.loadClaude(address);
-          } catch {
-            this.claude[address] = { none: "absent" };
+    try {
+      cx.spawn(async (cx) => {
+        try {
+          for (const address of targets) {
+            try {
+              this.claude[address] = await this.loadClaude(address);
+            } catch {
+              this.claude[address] = { none: "absent" };
+            }
           }
+        } finally {
+          this.reading = false;
         }
-      } finally {
-        this.reading = false;
-      }
-      cx.notify();
-    });
+        cx.notify();
+      });
+    } catch (e) {
+      this.reading = false; // spawn itself threw: the task and its finally never ran
+      throw e;
+    }
   }
 
   /** Reads the last lines of the terminals in `readTargets`; skipped while hidden or during a check. */
