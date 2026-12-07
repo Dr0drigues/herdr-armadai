@@ -135,3 +135,12 @@ test("a missing binary (the runner rejects) makes the layer not ready, without a
   };
   assert.equal(await binaryReady("/p", { runArmadai: gone, memo: {} }), false);
 });
+
+test("a home written with a trailing slash still stops the walk", async () => {
+  const { read, log } = fakeRead({ [`/${MARKER}`]: "x" });
+  assert.equal(
+    await projectRoot("/h/p", { read, home: "/h/", cache: new Map() }),
+    null,
+  );
+  assert.deepEqual(log, [`/h/p/${MARKER}`, `/h/${MARKER}`]);
+});

@@ -20,6 +20,10 @@ function buildTree(paths) {
 }
 
 const TREE = buildTree(FS.keys);
+// The schema key is the one top-level key of type string (contract/1 has exactly one); order does not matter.
+const SCHEMA_KEY = Object.entries(FS.keys).find(
+  ([path, type]) => type === "string" && !/[.[]/.test(path),
+)?.[0];
 
 const kind = (v) => {
   if (v === null) return "null";
@@ -53,7 +57,7 @@ export function parseFlowStatus(stdout) {
     const doc = JSON.parse(stdout);
     if (doc === null || typeof doc !== "object" || Array.isArray(doc))
       return { error: "not an object" };
-    const found = doc[Object.keys(FS.keys)[0]];
+    const found = doc[SCHEMA_KEY];
     if (found !== FS.schema) return { unknownSchema: found };
     return projectFlowStatus(doc);
   } catch {

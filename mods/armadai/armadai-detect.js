@@ -16,6 +16,7 @@ function markerPath(dir) {
  */
 export async function projectRoot(cwd, { read, home, cache }) {
   if (cache.has(cwd)) return cache.get(cwd);
+  const top = home.length > 1 ? home.replace(/\/+$/, "") : home;
   let root = null;
   let dir = cwd;
   for (let level = 0; level <= MAX_UP; level++) {
@@ -24,7 +25,7 @@ export async function projectRoot(cwd, { read, home, cache }) {
       root = dir;
       break;
     }
-    if (dir === home || dir === "/") break;
+    if (dir === top || dir === "/") break;
     dir = dir.slice(0, dir.lastIndexOf("/")) || "/";
   }
   cache.set(cwd, root);

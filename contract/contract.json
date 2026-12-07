@@ -8,11 +8,7 @@
   },
   "binary": "armadai",
   "project_marker": ".armadai/project.yaml",
-  "labels": {
-    "flow": "armadai.flow",
-    "step": "armadai.step",
-    "job": "armadai.job"
-  },
+  "labels": { "flow": "armadai.flow", "step": "armadai.step", "job": "armadai.job" },
   "flow_status": {
     "args": ["flow", "status", "--json"],
     "schema": "armadai.flow-status/1",

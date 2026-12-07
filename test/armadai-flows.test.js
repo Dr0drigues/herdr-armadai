@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import contract from "../mods/armadai/armadai-contract.js";
@@ -195,4 +196,37 @@ test("a cycle with no project makes no call at all", async () => {
   };
   assert.equal((await flowsByRoot(["/h/x", "/h/y"], io)).size, 0);
   assert.deepEqual(log, []);
+});
+
+test("the files under contract/ are byte copies of armadai's (a reformat goes red)", () => {
+  // Hashes of armadai ea3be15, contracts/herdr-armadai/: update them with the files, when re-copying.
+  const sha = (p) =>
+    createHash("sha256")
+      .update(readFileSync(`${ROOT}${p}`))
+      .digest("hex");
+  assert.equal(
+    sha("contract/contract.json"),
+    "d9b29689ff9184b8ccfe38676cef45ffc19c0e64bef6efe154fd01289b8f9ab1",
+  );
+  assert.equal(
+    sha("contract/flow-status.example.json"),
+    "0ff149dd068cb6600ec61e4845c0bddf7775f27c19c90fa2b9e6ddcadf67fe7f",
+  );
+});
+
+test("the schema is found by its key, whatever the order of the contract's keys", async () => {
+  // A document whose first key is not the schema still has its schema read.
+  const doc = JSON.parse(example);
+  const { schema, ...rest } = doc;
+  assert.equal(
+    "unknownSchema" in parseFlowStatus(JSON.stringify({ ...rest, schema })),
+    false,
+  );
+  assert.equal(
+    "unknownSchema" in
+      parseFlowStatus(
+        JSON.stringify({ ...rest, schema: "armadai.flow-status/9" }),
+      ),
+    true,
+  );
 });
