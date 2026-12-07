@@ -10,6 +10,7 @@ import {
 // The shape `hc get <t> --json` returns (hc 0.1.23): foreground is an object, the pid is inside.
 const get = (pid) => async () =>
   JSON.stringify({
+    pid: 9191, // the root pid is not the foreground one
     foreground: { argv: ["claude"], cwd: "/w/p", name: "claude", pid },
   });
 const session = (o) => async () =>
