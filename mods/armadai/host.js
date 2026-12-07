@@ -5,6 +5,7 @@ export {
   closeOverlay,
   exec,
   hc,
+  home,
   openOverlay,
   panes,
   props,

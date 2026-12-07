@@ -3,16 +3,25 @@
 
 import { h_flex, v_flex } from "gpui-base";
 import { div, View } from "gpui-kit";
-import { readTargets, snapshot } from "./agents.js";
+import {
+  claudeAgents,
+  isClaude,
+  pruneClaude,
+  readTargets,
+  snapshot,
+} from "./agents.js";
 import { MOD_NAME } from "./armadai-name.js";
 import {
   agents,
   checking,
   closeOverlay,
+  exec,
   hc,
+  home,
   openOverlay,
   panes,
   props,
+  readTextFile,
   terminals,
   theme,
   window,
@@ -20,16 +29,21 @@ import {
 import {
   ABSENT,
   CLOSE,
+  claudeLines,
   commandName,
   commandState,
   formatDuration,
   SECTIONS,
   stateTimes,
+  TRANSCRIPT_LIMIT,
   windowTitle,
 } from "./labels.js";
 import { commandDuration, createStateClock, tick } from "./metrics.js";
+import { metricsFor, sessionFile } from "./sessions.js";
 
 const REFRESH_MS = 3000;
+// Each pass tails 4 MiB per Claude Code agent: slower than the 3 s lists, and totals need no more.
+const CLAUDE_MS = 10000;
 const SCREEN_LINES = "40";
 // shortcut: at most 8 commands are read per cycle, raise it if someone runs more at once.
 const MAX_READS = 8;
@@ -49,10 +63,46 @@ export default class ModView extends View {
     this.screens = {};
     this.firstSeen = new Map();
     this.firstFinished = new Map();
+    this.claude = {};
+    this.reading = false;
     this.clock = createStateClock();
     if (props()?.role === "titlebar" || checking()) return;
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
     if (props()?.role === "lines") this.refresh(cx);
+    else {
+      cx.timer.every(CLAUDE_MS, (cx) => this.refreshClaude(cx));
+      this.refreshClaude(cx);
+    }
+  }
+
+  /** Reads the Claude Code metrics of each agent that runs it; skipped while hidden or during a check. */
+  refreshClaude(cx) {
+    if (checking()) return;
+    if (window()?.visible === false) return;
+    if (this.reading) return; // a pass longer than the timer must not pile up
+    const rows = live().agents;
+    const targets = claudeAgents(rows).map((a) => a.address);
+    this.claude = pruneClaude(this.claude, rows);
+    this.reading = true;
+    try {
+      cx.spawn(async (cx) => {
+        try {
+          for (const address of targets) {
+            try {
+              this.claude[address] = await this.loadClaude(address);
+            } catch {
+              this.claude[address] = { none: "absent" };
+            }
+          }
+        } finally {
+          this.reading = false;
+        }
+        cx.notify();
+      });
+    } catch (e) {
+      this.reading = false; // spawn itself threw: the task and its finally never ran
+      throw e;
+    }
   }
 
   /** Reads the last lines of the terminals in `readTargets`; skipped while hidden or during a check. */
@@ -75,6 +125,24 @@ export default class ModView extends View {
         }
       }
       cx.notify();
+    });
+  }
+
+  /**
+   * Token counts and model name of the Claude Code session in a terminal, or `{none: "absent"}`.
+   * Reads the session file of the foreground pid and the last 4 MiB of its transcript; nothing else.
+   */
+  async loadClaude(address) {
+    if (checking()) return { none: "absent" };
+    const configDir = `${home()}/.claude`;
+    return metricsFor(address, {
+      configDir,
+      get: async (a) => (await hc(["get", a, "--json"])).stdout,
+      read: (pid) => readTextFile(sessionFile(configDir, pid)),
+      tail: async (path) => {
+        const r = await exec("tail", ["-c", "4194304", path]);
+        return r.code === 0 ? r.stdout : null;
+      },
     });
   }
 
@@ -197,12 +265,20 @@ export default class ModView extends View {
   }
 
   metricRow(t, a, totals) {
-    return h_flex()
+    const row = h_flex()
       .gap(8)
       .py(2)
       .child(div().flex_none().text_color(t.foreground).child(a.name))
       .child(
         div().flex_1().truncate().text_color(t.dim).child(stateTimes(totals)),
+      );
+    if (!isClaude(a)) return row;
+    return v_flex()
+      .child(row)
+      .children(
+        claudeLines(this.claude[a.address]).map((line) =>
+          div().truncate().text_size(11).text_color(t.dim).child(line),
+        ),
       );
   }
 
@@ -299,6 +375,9 @@ export default class ModView extends View {
         rows.length
           ? rows.map((a) => this.metricRow(t, a, this.clock.totals[a.address]))
           : [none(ABSENT)],
+      )
+      .when(claudeAgents(rows).length > 0, (el) =>
+        el.child(div().text_size(11).text_color(t.dim).child(TRANSCRIPT_LIMIT)),
       );
   }
 }

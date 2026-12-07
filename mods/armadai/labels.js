@@ -6,6 +6,10 @@ export const SECTIONS = {
   commands: "Long commands",
   metrics: "Metrics",
 };
+/** The fixed line under Metrics: what the token counts cover. */
+export const TRANSCRIPT_LIMIT =
+  "last 4 MiB of the transcript; totals are not complete";
+export const NO_SESSION = "no session found in ~/.claude";
 /** The window's close button. */
 export const CLOSE = "Close";
 export const STATES = ["working", "blocked", "done", "idle"];
@@ -42,4 +46,22 @@ export function stateTimes(totals) {
     (s) => `${s} ${formatDuration(totals[s])}`,
   );
   return parts.length ? parts.join(" · ") : ABSENT;
+}
+
+/**
+ * The lines shown under a Claude Code agent in Metrics. `m` is the result of `metricsFor`, or
+ * undefined before the first read. A session that is not found, or a transcript with no usage,
+ * gives one line; a recognised one gives the model, the context and the cost, then the four counters.
+ */
+export function claudeLines(m) {
+  if (m === undefined) return [ABSENT];
+  if (m.none) return [NO_SESSION];
+  if (!m.recognised)
+    return [`unknown format (Claude Code ${m.version ?? ABSENT})`];
+  const n = (v) => (v === null ? ABSENT : String(v));
+  const cost = m.costUSD === null ? ABSENT : `$${m.costUSD.toFixed(2)}`;
+  return [
+    `${m.model ?? ABSENT} · context ${n(m.context)} · cost ${cost}`,
+    `input ${n(m.input)} · output ${n(m.output)} · cache read ${n(m.cacheRead)} · cache created ${n(m.cacheCreate)}`,
+  ];
 }

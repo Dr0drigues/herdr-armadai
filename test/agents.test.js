@@ -1,6 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readTargets, snapshot } from "../mods/armadai/agents.js";
+import {
+  claudeAgents,
+  isClaude,
+  pruneClaude,
+  readTargets,
+  snapshot,
+} from "../mods/armadai/agents.js";
+
+test("isClaude is true for the key claude only", () => {
+  assert.equal(isClaude({ programKey: "claude" }), true);
+  assert.equal(isClaude({ programKey: "pi" }), false);
+  assert.equal(isClaude({ programKey: null }), false);
+});
+
+test("results of addresses that are no longer Claude Code agents are dropped", () => {
+  const rows = [
+    { address: "t1", programKey: "claude" },
+    { address: "t2", programKey: "pi" },
+  ];
+  const results = { t1: { a: 1 }, t2: { a: 2 }, t3: { a: 3 } };
+  assert.deepEqual(pruneClaude(results, rows), { t1: { a: 1 } });
+  assert.deepEqual(results, { t1: { a: 1 }, t2: { a: 2 }, t3: { a: 3 } });
+});
 
 const agent = (over) => ({
   address: "t1",
@@ -108,6 +130,24 @@ test("an agent row takes its cwd from its pane, its name from the pane name then
   assert.equal(agents[0].name, "named");
   assert.equal(agents[1].name, "titled");
   assert.equal(agents[0].programName, "Claude Code");
+});
+
+test("only agents whose program key is claude run Claude Code", () => {
+  const { agents } = snapshot({
+    agents: [
+      agent({ address: "t1", program: { name: "Claude Code", key: "claude" } }),
+      agent({ address: "t2", program: { name: "Pi", key: "pi" } }),
+      agent({ address: "t3", program: { name: "Claude Code" } }),
+      agent({ address: "t4", program: undefined }),
+    ],
+    terminals: [],
+    panes: [],
+    now: 9000,
+  });
+  assert.deepEqual(
+    claudeAgents(agents).map((a) => a.address),
+    ["t1"],
+  );
 });
 
 test("an empty title falls back to the address", () => {
