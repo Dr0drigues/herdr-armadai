@@ -16,6 +16,7 @@ The mod is trusted code that runs with your rights and is not isolated. This is 
 
 - It reads Herdr's live lists (`agents()`, `terminals()`, `panes()`) and the theme. It rereads them every 3 seconds, in memory, without starting any program.
 - It runs `hc read <terminal> --lines 40`, every 3 seconds, for each long command that is running (at most 8), to show its last lines. It does so only while the Herdr window is visible.
+- While a terminal's window is open, it also runs `hc read <terminal> --lines 40` every 3 seconds for that terminal (an agent or a command), to show its last lines under it, only while the Herdr window is visible, and stops when you close the window.
 - It opens a window (`openOverlay`) with the terminal you clicked, and closes it with its `Close` button.
 - It keeps the time each agent spends in each state in memory, since the mod started. Nothing is written to disk.
 
