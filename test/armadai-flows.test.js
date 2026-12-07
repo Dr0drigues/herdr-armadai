@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import contract from "../mods/armadai/armadai-contract.js";
+import {
+  badge,
+  flowStatus,
+  flowsByRoot,
+  jobName,
+  parseFlowStatus,
+  projectFlowStatus,
+} from "../mods/armadai/armadai-flows.js";
+
+const ROOT = new URL("../", import.meta.url).pathname;
+const file = (p) => readFileSync(`${ROOT}${p}`, "utf8");
+const example = file("contract/flow-status.example.json");
+
+test("the mod's copy of the contract equals contract/contract.json", () => {
+  assert.deepEqual(contract, JSON.parse(file("contract/contract.json")));
+});
+
+test("flowStatus asks for the contract arguments, in the root, once per call", async () => {
+  const log = [];
+  const runArmadai = async (args, cwd) => {
+    log.push({ args, cwd });
+    return { code: 0, stdout: example, stderr: "" };
+  };
+  const out = await flowStatus("/h/w/p", { runArmadai });
+  assert.deepEqual(log, [
+    { args: ["flow", "status", "--json"], cwd: "/h/w/p" },
+  ]);
+  assert.equal(out.runs.length, 1);
+});
+
+test("the example parses to the runs, steps and loops of the contract", () => {
+  assert.deepEqual(parseFlowStatus(example), {
+    schema: "armadai.flow-status/1",
+    session: { last_event_at: "2026-10-22T09:16:01Z" },
+    runs: [
+      {
+        flow: "review",
+        lot: "7",
+        status: "in-progress",
+        steps: [
+          { step: "write", agent: "writer", sign: "✓", state: "done" },
+          { step: "check", agent: "checker", sign: "●", state: null },
+        ],
+        loops: [{ from: "write", to: "check", times: 2 }],
+      },
+    ],
+  });
+});
+
+test("an unknown schema gives unknownSchema, and nothing else", () => {
+  const doc = JSON.parse(example);
+  doc.schema = "armadai.flow-status/2";
+  assert.deepEqual(parseFlowStatus(JSON.stringify(doc)), {
+    unknownSchema: "armadai.flow-status/2",
+  });
+});
+
+test("not JSON, a wrong type or a failing command give an error, never a throw", async () => {
+  assert.ok("error" in parseFlowStatus("nope"));
+  assert.ok("error" in parseFlowStatus("null"));
+  const doc = JSON.parse(example);
+  doc.runs = "x";
+  assert.ok("error" in parseFlowStatus(JSON.stringify(doc)));
+  const failing = async () => ({
+    code: 1,
+    stdout: "",
+    stderr: "not a project",
+  });
+  assert.ok("error" in (await flowStatus("/p", { runArmadai: failing })));
+  const gone = async () => {
+    throw new Error("ENOENT");
+  };
+  assert.ok("error" in (await flowStatus("/p", { runArmadai: gone })));
+});
+
+/** Wraps a document so that every object key read is logged as a contract path (`runs[].steps[].step`). */
+function spy(value, path, reads) {
+  if (Array.isArray(value)) return value.map((v) => spy(v, `${path}[]`, reads));
+  if (value === null || typeof value !== "object") return value;
+  return new Proxy(value, {
+    get(target, key) {
+      if (typeof key !== "string") return target[key];
+      const p = path === "" ? key : `${path}.${key}`;
+      reads.add(p);
+      return spy(target[key], p, reads);
+    },
+  });
+}
+
+test("parsing reads only paths of the contract's keys (contract criterion 10)", () => {
+  const reads = new Set();
+  const out = projectFlowStatus(spy(JSON.parse(example), "", reads));
+  assert.equal(out.runs.length, 1);
+  const allowed = new Set(Object.keys(contract.flow_status.keys));
+  assert.deepEqual(
+    [...reads].filter((p) => !allowed.has(p)),
+    [],
+  );
+  // The spy does read something: the test cannot pass on an empty read set.
+  assert.ok(reads.has("runs[].steps[].step"));
+  assert.ok(reads.has("session.last_event_at"));
+});
+
+const term = (labels) => ({ address: "t1", labels });
+
+test("badge and jobName read the labels named by the contract", () => {
+  const t = term({
+    [contract.labels.flow]: "lot",
+    [contract.labels.step]: "review",
+    [contract.labels.job]: "vitest-perf",
+    where: "x",
+  });
+  assert.equal(badge(t), "lot/review");
+  assert.equal(jobName(t), "vitest-perf");
+  assert.equal(badge(term({ [contract.labels.flow]: "lot" })), null);
+  assert.equal(badge(term({})), null);
+  assert.equal(badge({}), null);
+  assert.equal(jobName(term({ other: "x" })), null);
+  assert.equal(jobName(term({ [contract.labels.job]: 7 })), null);
+});
+
+test("the layer modules write no contract name: labels, keys and marker come from the contract", () => {
+  const segments = new Set(
+    Object.keys(contract.flow_status.keys).flatMap((k) =>
+      k.replaceAll("[]", "").split("."),
+    ),
+  );
+  const words = [
+    ...Object.values(contract.labels),
+    contract.project_marker,
+    contract.flow_status.schema,
+    ...contract.flow_status.args,
+  ];
+  for (const name of ["armadai-flows.js", "armadai-detect.js"]) {
+    // Comments and the contract's own sections (LABELS.flow, FS.schema: names of the contract, not of the output) go.
+    const src = file(`mods/armadai/${name}`)
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "")
+      .replace(/\b(?:LABELS|FS)\.\w+/g, "");
+    const found = [];
+    for (const w of words)
+      if (src.includes(`"${w}"`) || src.includes(`'${w}'`)) found.push(w);
+    for (const s of segments)
+      if (
+        new RegExp(`\\.${s}\\b`).test(src) ||
+        new RegExp(`["'\`]${s}["'\`]`).test(src)
+      )
+        found.push(`key ${s}`);
+    assert.deepEqual(found, [], name);
+  }
+});
+
+test("a cycle with agents in two projects and one outside: one status call per root, cwd = the root", async () => {
+  const MARKER = ".armadai/project.yaml";
+  const files = { [`/h/a/${MARKER}`]: "x", [`/h/b/${MARKER}`]: "x" };
+  const read = async (p) => files[p] ?? null;
+  const log = [];
+  const runArmadai = async (args, cwd) => {
+    log.push({ args, cwd });
+    return { code: 0, stdout: example, stderr: "" };
+  };
+  const io = { read, runArmadai, home: "/h", cache: new Map(), memo: {} };
+  const cwds = ["/h/a/src", "/h/a", "/h/a/test", "/h/b", "/h/elsewhere"];
+  const out = await flowsByRoot(cwds, io);
+  assert.deepEqual([...out.keys()], ["/h/a", "/h/b"]);
+  assert.deepEqual(log, [
+    { args: ["--version"], cwd: "/h/a" },
+    { args: ["flow", "status", "--json"], cwd: "/h/a" },
+    { args: ["flow", "status", "--json"], cwd: "/h/b" },
+  ]);
+  // The next cycle: the version is not asked again, the status is asked once per root again.
+  log.length = 0;
+  await flowsByRoot(cwds, io);
+  assert.deepEqual(log, [
+    { args: ["flow", "status", "--json"], cwd: "/h/a" },
+    { args: ["flow", "status", "--json"], cwd: "/h/b" },
+  ]);
+});
+
+test("a cycle with no project makes no call at all", async () => {
+  const log = [];
+  const runArmadai = async (args, cwd) => {
+    log.push({ args, cwd });
+    return { code: 0, stdout: example, stderr: "" };
+  };
+  const io = {
+    read: async () => null,
+    runArmadai,
+    home: "/h",
+    cache: new Map(),
+    memo: {},
+  };
+  assert.equal((await flowsByRoot(["/h/x", "/h/y"], io)).size, 0);
+  assert.deepEqual(log, []);
+});

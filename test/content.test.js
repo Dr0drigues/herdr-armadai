@@ -511,3 +511,132 @@ test("an exported function that calls Array.from is not a re-export", () => {
   const text = "export function ids(m) {\n  return Array.from(m.keys());\n}";
   assert.deepEqual(violations({ "metrics.js": text }), []);
 });
+
+/**
+ * The layer modules (armadai-*.js) call the binary only through the injected `runArmadai`, and read the
+ * project marker only through the injected `read`. Each call is an exact form; any other use of the two
+ * names is refused (an alias, a stored reference), unless it sits in a parameter or argument object.
+ */
+const LAYER_CALLS = {
+  runArmadai: [
+    /^runArmadai\(\["--version"\], root\)/,
+    /^runArmadai\(FS\.args, root\)/,
+  ],
+  read: [/^read\(markerPath\(dir\)\)/],
+};
+
+export function layerViolations(files) {
+  const out = [];
+  for (const [name, raw] of Object.entries(files)) {
+    if (
+      !name.startsWith("armadai-") ||
+      /^armadai-(contract|name)\.js$/.test(name)
+    )
+      continue;
+    const text = raw.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (c) =>
+      c.replace(/[^\n]/g, " "),
+    );
+    for (const [fn, forms] of Object.entries(LAYER_CALLS)) {
+      for (const m of text.matchAll(new RegExp(`(?<![.\\w])${fn}\\b`, "g"))) {
+        const rest = text.slice(m.index);
+        if (/^\w+\s*\(/.test(rest)) {
+          if (!forms.some((f) => f.test(rest)))
+            out.push(
+              `${name}: ${fn} call not an exact form: ${rest.slice(0, 40)}`,
+            );
+        } else if (!/^\w+\s*(?:,[^{}]*)?\}\s*[),]/.test(rest)) {
+          out.push(`${name}: ${fn} used other than as a call or a parameter`);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+test("the layer modules have no violation", () => {
+  assert.deepEqual(layerViolations(readMod()), []);
+});
+
+test("the layer refuses any runArmadai or read call that is not an exact form", () => {
+  const cases = [
+    [
+      'runArmadai(["--version", "-x"], root);',
+      'armadai-a.js: runArmadai call not an exact form: runArmadai(["--version", "-x"], root);',
+    ],
+    [
+      'runArmadai(["rm", "-rf"], root);',
+      'armadai-a.js: runArmadai call not an exact form: runArmadai(["rm", "-rf"], root);',
+    ],
+    [
+      "runArmadai(FS.args, other);",
+      "armadai-a.js: runArmadai call not an exact form: runArmadai(FS.args, other);",
+    ],
+    [
+      "read(somePath);",
+      "armadai-a.js: read call not an exact form: read(somePath);",
+    ],
+    [
+      'read("/etc/hosts");',
+      'armadai-a.js: read call not an exact form: read("/etc/hosts");',
+    ],
+    [
+      "const r = runArmadai;",
+      "armadai-a.js: runArmadai used other than as a call or a parameter",
+    ],
+    [
+      "const r = read;",
+      "armadai-a.js: read used other than as a call or a parameter",
+    ],
+    [
+      "go(runArmadai);",
+      "armadai-a.js: runArmadai used other than as a call or a parameter",
+    ],
+  ];
+  for (const [text, expected] of cases)
+    assert.deepEqual(layerViolations({ "armadai-a.js": text }), [expected]);
+});
+
+test("the layer accepts the exact forms, a parameter object and a pass-through", () => {
+  const ok = [
+    'async function f(root, { runArmadai, memo }) { await runArmadai(["--version"], root); }',
+    "async function g(root, { runArmadai }) { await runArmadai(FS.args, root); }",
+    "async function h(dir, { read, home }) { await read(markerPath(dir)); }",
+    "const x = await binaryReady(root, { runArmadai, memo });",
+  ].join("\n");
+  assert.deepEqual(layerViolations({ "armadai-a.js": ok }), []);
+});
+
+test("the layer rules do not apply outside armadai-*.js, the contract and the name", () => {
+  assert.deepEqual(
+    layerViolations({ "agents.js": "read(x); runArmadai(x);" }),
+    [],
+  );
+});
+
+test("the layer rules do run on the real layer files: a rogue call in either is refused", () => {
+  const files = readMod();
+  const rogue = (name, from, to) => {
+    assert.ok(files[name].includes(from), `${name} holds ${from}`);
+    return layerViolations({ [name]: files[name].replace(from, to) });
+  };
+  assert.equal(
+    rogue(
+      "armadai-flows.js",
+      "runArmadai(FS.args, root)",
+      'runArmadai(["x"], root)',
+    ).length,
+    1,
+  );
+  assert.equal(
+    rogue(
+      "armadai-detect.js",
+      'runArmadai(["--version"], root)',
+      'runArmadai(["x"], root)',
+    ).length,
+    1,
+  );
+  assert.equal(
+    rogue("armadai-detect.js", "read(markerPath(dir))", "read(dir)").length,
+    1,
+  );
+});
