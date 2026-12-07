@@ -123,7 +123,7 @@ export function violations(files) {
     if (name !== "main.js" && !name.startsWith("armadai-")) {
       if (/\brunArmadai\b/.test(body))
         out.push(`${name}: runArmadai outside the layer`);
-      if (/\??\.\s*read\b/.test(body))
+      if (/\.\s*read\b/.test(body))
         out.push(`${name}: member read outside the layer`);
       if (name !== "sessions.js" && /(?<![.\w])read\s*\(/.test(body))
         out.push(`${name}: read call outside the layer`);
@@ -600,7 +600,7 @@ export function layerViolations(files) {
       c.replace(/[^\n]/g, " "),
     );
     // A member access (`io.read(...)`, `o?.runArmadai`) is no exact form and no parameter: refused.
-    for (const m of text.matchAll(/\??\.\s*(runArmadai|read)\b/g))
+    for (const m of text.matchAll(/\.\s*(runArmadai|read)\b/g))
       out.push(
         `${name}: ${m[1]} member access: ${text.slice(m.index, m.index + 40)}`,
       );
