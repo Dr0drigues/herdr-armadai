@@ -25,6 +25,23 @@ const FORBIDDEN = [
   [/\bimport\s*\(/, "dynamic import"],
 ];
 
+/** In main.js, each exec, hc and openOverlay call sits in a function that first returns when checking() is true. */
+function guardViolations(name, text) {
+  const header = /^(?: {2})?(?:async )?(?:function )?\w+\([^)]*\)\s*\{$/gm;
+  const starts = [0, ...[...text.matchAll(header)].map((m) => m.index)];
+  const out = [];
+  starts.forEach((start, i) => {
+    const chunk = text.slice(start, starts[i + 1] ?? text.length);
+    for (const m of chunk.matchAll(/\b(exec|hc|openOverlay)\s*\(/g)) {
+      if (!/if \(checking\(\)\) return/.test(chunk.slice(0, m.index)))
+        out.push(
+          `${name}: ${m[1]} call not behind checking(): ${chunk.slice(m.index, m.index + 40)}`,
+        );
+    }
+  });
+  return out;
+}
+
 /** @param {Record<string, string>} files name -> text. Returns one line per violation, naming the file. */
 export function violations(files) {
   const out = [];
@@ -46,6 +63,7 @@ export function violations(files) {
           `${name}: run command not in terminal.peek|agent.focus: ${c.head}`,
         );
     }
+    if (name === "main.js") out.push(...guardViolations(name, text));
     const hostImport =
       /\bfrom\s*"(herdr|gpui-kit|gpui-shell)"|\bimport\s*"(herdr|gpui-kit|gpui-shell)"/;
     if (hostImport.test(text) && name !== "main.js" && name !== "host.js") {
@@ -70,7 +88,13 @@ function readMod() {
 
 test("the mod folder is read and holds the core files", () => {
   const names = Object.keys(readMod());
-  for (const n of ["host.js", "agents.js", "metrics.js"])
+  for (const n of [
+    "host.js",
+    "agents.js",
+    "metrics.js",
+    "labels.js",
+    "main.js",
+  ])
     assert.ok(names.includes(n), n);
 });
 
@@ -108,6 +132,24 @@ const cases = [
     "metrics.js: mentions armadai outside the layer",
   ],
 ];
+const GUARD = "if (checking()) return;";
+cases.push(
+  [
+    "main.js",
+    'class V {\n  a() {\n    hc(["read", t]);\n  }\n}',
+    'main.js: hc call not behind checking(): hc(["read", t]);\n  }\n}',
+  ],
+  [
+    "main.js",
+    `class V {\n  a() {\n    ${GUARD}\n  }\n  b() {\n    openOverlay({});\n  }\n}`,
+    "main.js: openOverlay call not behind checking(): openOverlay({});\n  }\n}",
+  ],
+  [
+    "main.js",
+    'exec("tail", []);',
+    'main.js: exec call not behind checking(): exec("tail", []);',
+  ],
+);
 for (const [name, text, expected] of cases) {
   test(`refuses ${expected}`, () => {
     assert.deepEqual(violations({ [name]: text }), [expected]);
@@ -120,4 +162,6 @@ test("accepts the allowed calls, and the host import in host.js and main.js", ()
   assert.deepEqual(violations({ "armadai-x.js": ok }), []);
   const imp = 'import { a } from "herdr";';
   assert.deepEqual(violations({ "host.js": imp, "main.js": imp }), []);
+  const guarded = `class V {\n  a() {\n    ${GUARD}\n    hc(["read", t]);\n    exec("tail", []);\n    openOverlay({});\n  }\n}`;
+  assert.deepEqual(violations({ "main.js": guarded }), []);
 });

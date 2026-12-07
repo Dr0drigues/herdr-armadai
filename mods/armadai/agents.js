@@ -31,6 +31,7 @@ export function snapshot({ agents, terminals, panes, now }) {
       state: t.state,
       startedMs: t.created_ms ?? null,
       endedMs: t.finished_ms ?? null,
+      exitCode: t.exit_code ?? null,
       running: t.state === "live",
       labels: t.labels ?? {},
     }));

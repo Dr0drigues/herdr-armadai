@@ -52,6 +52,7 @@ test("a command carries parent, argv, labels and its running flag", () => {
         parent: "t1",
         state: "finished",
         finished_ms: 2222,
+        exit_code: 3,
       }),
     ],
     panes: [],
@@ -64,11 +65,13 @@ test("a command carries parent, argv, labels and its running flag", () => {
     state: "live",
     startedMs: 1111,
     endedMs: null,
+    exitCode: null,
     running: true,
     labels: { k: "v" },
   });
   assert.equal(commands[1].running, false);
   assert.equal(commands[1].endedMs, 2222);
+  assert.equal(commands[1].exitCode, 3);
   assert.deepEqual(commands[1].labels, {});
 });
 

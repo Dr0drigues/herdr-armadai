@@ -11,6 +11,7 @@ export {
   readTextFile,
   run,
   terminals,
+  theme,
   watchFolder,
   window,
 } from "herdr";

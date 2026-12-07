@@ -4,11 +4,22 @@ A Herdr.app mod that shows each agent's live screen, the long commands they run 
 
 ## Install
 
-To be written with the views.
+Copy the folder `mods/armadai` of this repository into `~/.config/herdr-app/mods/`, for example `cp -R mods/armadai ~/.config/herdr-app/mods/armadai`. Nothing in this repository installs it for you. The first time Herdr sees the folder it docks the mod on the right (`mod.json`: `place: "right"`, `size: 360`); after that, your layouts decide. Saving a file of the folder reloads the mod.
+
+Herdr also writes `jsconfig.json` and `gpui-kit.d.ts` into the mod's folder. They are not part of this repository.
+
+The Herdr interface the mod relies on was measured with herdr-app 0.1.20 and hc 0.1.23. It is not versioned by Herdr and may change in an update: run `herdr-app check ~/.config/herdr-app/mods/armadai` after updating Herdr.
 
 ## What it reads and runs
 
-To be written with the views.
+The mod is trusted code that runs with your rights and is not isolated. This is everything the core does outside its own folder:
+
+- It reads Herdr's live lists (`agents()`, `terminals()`, `panes()`) and the theme. Nothing is polled for these.
+- It runs `hc read <terminal> --lines 40`, every 3 seconds, for each long command that is running (at most 8), to show its last lines. It does so only while the Herdr window is visible.
+- It opens a window (`openOverlay`) with the terminal you clicked, and closes it with its `Close` button.
+- It keeps the time each agent spends in each state in memory, since the mod started. Nothing is written to disk.
+
+It writes no file, uses no network, and starts no program other than `hc`, with the verbs `ls`, `get` and `read` only. A test of the content of `mods/armadai` refuses anything else.
 
 ## ArmadAI layer
 
