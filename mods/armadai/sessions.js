@@ -22,7 +22,7 @@ export function transcriptPath(configDir, cwd, sessionId) {
 export async function sessionFor(address, { get, read }) {
   const absent = { none: "absent" };
   try {
-    const pid = JSON.parse((await get(address)) ?? "null")?.foreground;
+    const pid = JSON.parse((await get(address)) ?? "null")?.foreground?.pid;
     if (!Number.isInteger(pid) || pid <= 0) return absent;
     const s = JSON.parse((await read(pid)) ?? "null");
     if (s?.pid !== pid) return absent;

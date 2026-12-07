@@ -7,7 +7,11 @@ import {
   transcriptPath,
 } from "../mods/armadai/sessions.js";
 
-const get = (fg) => async () => JSON.stringify({ foreground: fg });
+// The shape `hc get <t> --json` returns (hc 0.1.23): foreground is an object, the pid is inside.
+const get = (pid) => async () =>
+  JSON.stringify({
+    foreground: { argv: ["claude"], cwd: "/w/p", name: "claude", pid },
+  });
 const session = (o) => async () =>
   JSON.stringify({
     pid: 4242,
@@ -40,6 +44,14 @@ test("no session when the foreground pid is missing, unreadable, or not the file
   );
   assert.deepEqual(
     await sessionFor("t1", { get: get("4242"), read: ok }),
+    absent,
+  );
+  // A bare integer in `foreground` is not the shape hc returns.
+  assert.deepEqual(
+    await sessionFor("t1", {
+      get: async () => JSON.stringify({ foreground: 4242 }),
+      read: ok,
+    }),
     absent,
   );
   assert.deepEqual(
