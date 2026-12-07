@@ -106,14 +106,15 @@ export default class ModView extends View {
   /** One layer cycle: the root of each agent and the flows of each root. Rides the 3 s refresh, no timer of its own. */
   refreshLayer(cx) {
     const io = this.layerIo();
-    if (io === null || this.layerBusy) return;
+    if (io === null || this.layerBusy || window()?.visible === false) return;
     this.layerBusy = true;
     const rows = live().agents;
     try {
       cx.spawn(async (cx) => {
         try {
           this.layer = await layerCycle(rows, io);
-          this.syncWatches(cx);
+          // The window may have hidden during the cycle: no watch is armed again after stopWatches().
+          if (window()?.visible !== false) this.syncWatches(cx);
         } finally {
           this.layerBusy = false;
         }
@@ -138,6 +139,7 @@ export default class ModView extends View {
 
   armWatch(root, cx) {
     if (checking()) return;
+    if (window()?.visible === false) return;
     let w;
     try {
       w = watchFolder(stateFolder(root));
@@ -200,6 +202,7 @@ export default class ModView extends View {
     if (checking()) return;
     if (window()?.visible === false) {
       this.stopWatches();
+      this.roots.clear(); // the next cycle after the window shows again reads the projects afresh
       return;
     }
     if (props()?.role !== "lines") this.refreshLayer(cx);
