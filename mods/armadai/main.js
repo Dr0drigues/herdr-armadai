@@ -44,12 +44,12 @@ function live() {
 }
 
 export default class ArmadaiView extends View {
-  init(p, cx) {
+  init(_p, cx) {
     this.screens = {};
     this.firstSeen = new Map();
     this.firstFinished = new Map();
     this.clock = createStateClock();
-    if (p?.role === "titlebar" || checking()) return;
+    if (props()?.role === "titlebar" || checking()) return;
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
   }
 
@@ -90,7 +90,7 @@ export default class ArmadaiView extends View {
             size: { px: 28 },
             content: {
               mod: name,
-              props: { mod: name, role: "titlebar", terminal: address },
+              props: { role: "titlebar", terminal: address },
             },
           },
           { type: "block", content: { terminal: address } },

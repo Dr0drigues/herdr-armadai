@@ -66,7 +66,8 @@ export function violations(files) {
     // No `as` in any import or export list, and no re-export outside host.js.
     if (
       /\b(?:import|export)\s*(?:\{[^}]*\bas\b[^}]*\}|\*\s*as\b)/.test(text) ||
-      (name !== "host.js" && /\bexport\b[^;]*\bfrom\b/.test(text))
+      (name !== "host.js" &&
+        /\bexport\s*(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s*from\b/.test(text))
     )
       out.push(`${name}: renamed import or export, or a re-export`);
     for (const word of ["hc", "exec", "run"]) {
@@ -237,6 +238,11 @@ cases.push(
     "util.js: renamed import or export, or a re-export",
   ],
   [
+    "util.js",
+    'export * from "./other.js";',
+    "util.js: renamed import or export, or a re-export",
+  ],
+  [
     "agents.js",
     'const g = (() => {}).constructor("return this")();',
     "agents.js: forbidden constructor",
@@ -348,4 +354,9 @@ test("nameViolations refuses a name written in main.js and a missing constant", 
   assert.deepEqual(nameViolations({ "armadai-name.js": name, "main.js": "" }), [
     "main.js: does not import MOD_NAME",
   ]);
+});
+
+test("an exported function that calls Array.from is not a re-export", () => {
+  const text = "export function ids(m) {\n  return Array.from(m.keys());\n}";
+  assert.deepEqual(violations({ "metrics.js": text }), []);
 });
