@@ -53,7 +53,7 @@ function guardViolations(name, source) {
   starts.forEach((start, i) => {
     const chunk = text.slice(start, starts[i + 1] ?? text.length);
     for (const m of chunk.matchAll(
-      /\b(hc|openOverlay|exec|readTextFile)\s*\(/g,
+      /\b(hc|openOverlay|exec|readTextFile|watchFolder)\s*\(/g,
     )) {
       if (!/if \(checking\(\)\) return/.test(chunk.slice(0, m.index)))
         out.push(
@@ -106,7 +106,7 @@ export function violations(files) {
         /\bexport\s*(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s*from\b/.test(text))
     )
       out.push(`${name}: renamed import or export, or a re-export`);
-    for (const word of ["hc", "exec", "run"]) {
+    for (const word of ["hc", "exec", "run", "watchFolder"]) {
       if (new RegExp(`\\b${word}\\b(?!\\s*\\()`).test(body))
         out.push(`${name}: ${word} used other than as a direct call`);
     }
@@ -117,6 +117,13 @@ export function violations(files) {
     for (const c of calls(text, "hc")) {
       if (!c.ok('\\[\\s*"(ls|get|read)"'))
         out.push(`${name}: hc verb not in ls|get|read: ${c.head}`);
+    }
+    // watchFolder is open for one form, in main.js only: the state folder of a project root.
+    for (const c of calls(text, "watchFolder")) {
+      if (name !== "main.js" || !c.ok("stateFolder\\([A-Za-z_]\\w*\\)\\)"))
+        out.push(
+          `${name}: watchFolder not watchFolder(stateFolder(<ident>)): ${c.head}`,
+        );
     }
     // Any exec left after the exact tail form was removed is refused.
     if (/\bexec\s*\(/.test(body)) out.push(`${name}: forbidden exec`);
@@ -758,6 +765,44 @@ test("the effect forms are refused outside main.js", () => {
   assert.ok(
     violations({ "agents.js": FORM_EXEC }).includes(
       "agents.js: forbidden exec",
+    ),
+  );
+});
+
+test("watchFolder admits watchFolder(stateFolder(<ident>)) in a guarded main.js, nothing else", () => {
+  const ok = "this.w = watchFolder(stateFolder(root));";
+  assert.deepEqual(violations({ "main.js": inMain(ok) }), []);
+  for (const call of [
+    'watchFolder("/")',
+    "watchFolder(root)",
+    'watchFolder(stateFolder(root) + "/..")',
+    "watchFolder(stateFolder(a.b))",
+    "watchFolder(stateFolder(root), x)",
+  ])
+    assert.equal(
+      violations({ "main.js": inMain(call) }).filter((l) =>
+        l.startsWith("main.js: watchFolder not"),
+      ).length,
+      1,
+      call,
+    );
+  assert.ok(
+    violations({ "agents.js": ok }).some((l) =>
+      l.startsWith("agents.js: watchFolder not"),
+    ),
+  );
+  const open = violations({
+    "main.js": `class V {\n  a() {\n    ${ok}\n  }\n}`,
+  });
+  assert.equal(open.length, 1);
+  assert.ok(
+    open[0].startsWith(
+      "main.js: watchFolder call not behind checking(): watchFolder(stateFolder(root));",
+    ),
+  );
+  assert.ok(
+    violations({ "main.js": inMain("const w = watchFolder;") }).includes(
+      "main.js: watchFolder used other than as a direct call",
     ),
   );
 });
