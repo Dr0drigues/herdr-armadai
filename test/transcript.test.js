@@ -63,6 +63,8 @@ test("an empty window is not recognised", () => {
   assert.equal(readTail("").recognised, false);
 });
 
+// The cost-state line of the fixture carries an invented `text` key as bait (the real key is
+// `totalCostUSD`): a reader that took the cost from `text` would be caught.
 test("no text of the conversation reaches the output, even when the line carries one", () => {
   assert.deepEqual(readTail(fixture("with-content")), {
     model: null,
