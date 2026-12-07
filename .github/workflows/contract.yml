@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Compare contract/contract.json with the latest armadai release
+      - name: Compare contract/ with the latest armadai release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -24,13 +24,15 @@ jobs:
             echo "::warning::armadai has no release yet, nothing to compare"
             exit 0
           fi
-          url="https://raw.githubusercontent.com/Dr0drigues/armadai/${tag}/contracts/herdr-armadai/contract.json"
-          if ! curl -fsSL "$url" -o upstream.json; then
-            echo "::warning::armadai ${tag} does not have contracts/herdr-armadai/contract.json yet, nothing to compare"
-            exit 0
-          fi
-          if ! diff -u contract/contract.json upstream.json; then
-            echo "::error::contract/contract.json differs from the one of armadai ${tag}"
-            exit 1
-          fi
-          echo "contract/contract.json equals the one of armadai ${tag}"
+          base="https://raw.githubusercontent.com/Dr0drigues/armadai/${tag}/contracts/herdr-armadai"
+          for f in contract.json flow-status.example.json; do
+            if ! curl -fsSL "${base}/${f}" -o "upstream-${f}"; then
+              echo "::warning::armadai ${tag} does not have contracts/herdr-armadai/${f} yet, nothing to compare"
+              exit 0
+            fi
+            if ! diff -u "contract/${f}" "upstream-${f}"; then
+              echo "::error::contract/${f} differs from the one of armadai ${tag}"
+              exit 1
+            fi
+          done
+          echo "contract/ equals the contract files of armadai ${tag}"
