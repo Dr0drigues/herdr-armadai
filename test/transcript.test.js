@@ -62,3 +62,17 @@ test("the partial first line is dropped and the next line is read", () => {
 test("an empty window is not recognised", () => {
   assert.equal(readTail("").recognised, false);
 });
+
+test("no text of the conversation reaches the output, even when the line carries one", () => {
+  assert.deepEqual(readTail(fixture("with-content")), {
+    model: null,
+    input: 15,
+    output: 26,
+    cacheRead: 37,
+    cacheCreate: 48,
+    context: 100,
+    costUSD: null,
+    version: "9.9.9",
+    recognised: true,
+  });
+});

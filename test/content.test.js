@@ -17,6 +17,9 @@ function calls(text, name) {
 
 const EXEC_TAIL = /\bexec\("tail", \["-c", "4194304", [A-Za-z_]\w*\]\)/g;
 
+const READ_SESSION =
+  /\breadTextFile\(sessionFile\(configDir, [A-Za-z_]\w*\)\)/g;
+
 const FORBIDDEN = [
   [/\bfetch\b/, "fetch"],
   [/\bwriteTextFile\b/, "writeTextFile"],
@@ -52,6 +55,20 @@ function guardViolations(name, source) {
         );
     }
   });
+  // A function that calls loadClaude first returns on checking(), then on a hidden window.
+  starts.forEach((start, i) => {
+    const chunk = text.slice(start, starts[i + 1] ?? text.length);
+    for (const m of chunk.matchAll(/(?<!async )\bloadClaude\s*\(/g)) {
+      const before = chunk.slice(0, m.index);
+      if (
+        !/if \(checking\(\)\) return/.test(before) ||
+        !/if \(window\(\)\?\.visible === false\) return/.test(before)
+      )
+        out.push(
+          `${name}: loadClaude call not behind checking() and a visible window: ${chunk.slice(m.index, m.index + 40)}`,
+        );
+    }
+  });
   return out;
 }
 
@@ -82,10 +99,7 @@ export function violations(files) {
         out.push(`${name}: ${word} used other than as a direct call`);
     }
     // readTextFile is open for one source, in main.js only: the session file of a pid.
-    const reads =
-      name === "main.js"
-        ? body.replace(/\breadTextFile\(sessionFile\(/g, "")
-        : body;
+    const reads = name === "main.js" ? body.replace(READ_SESSION, "") : body;
     if (/\breadTextFile\b/.test(reads))
       out.push(`${name}: forbidden readTextFile`);
     for (const c of calls(text, "hc")) {
@@ -328,7 +342,7 @@ const inMain = (call) =>
   `class V {\n  a() {\n    ${GUARD}\n    return ${call};\n  }\n}`;
 
 test("accepts the one exec form, and the session file read, in a guarded main.js", () => {
-  const text = `class V {\n  a() {\n    ${GUARD}\n    readTextFile(sessionFile(c, p));\n    return ${TAIL};\n  }\n}`;
+  const text = `class V {\n  a() {\n    ${GUARD}\n    readTextFile(sessionFile(configDir, p));\n    return ${TAIL};\n  }\n}`;
   assert.deepEqual(violations({ "main.js": text }), []);
 });
 
@@ -371,6 +385,37 @@ test("the tail form is refused outside the checking() guard", () => {
   );
 });
 
+test("readTextFile admits the exact session read only", () => {
+  const read = (arg) => inMain(`readTextFile(${arg})`);
+  for (const arg of [
+    'sessionFile(configDir, pid) + "/../../../etc/hosts"',
+    'sessionFile("/etc", pid)',
+    'sessionFile(configDir, pid).replace("sessions/", "")',
+  ])
+    assert.ok(
+      violations({ "main.js": read(arg) }).includes(
+        "main.js: forbidden readTextFile",
+      ),
+      arg,
+    );
+});
+
+test("loadClaude is called only behind checking() and the hidden-window return", () => {
+  const G = "if (checking()) return;";
+  const W = "if (window()?.visible === false) return;";
+  const m = (body) => `class V {\n  a() {\n    ${body}\n  }\n}`;
+  assert.deepEqual(
+    violations({ "main.js": m(`${G} ${W} this.loadClaude(x);`) }),
+    [],
+  );
+  for (const body of [
+    `${W} this.loadClaude(x);`,
+    `${G} this.loadClaude(x);`,
+    "this.loadClaude(x);",
+  ])
+    assert.equal(violations({ "main.js": m(body) }).length, 1, body);
+});
+
 test("readTextFile is open for the session file in main.js and nothing else", () => {
   const read = (arg) => inMain(`readTextFile(${arg})`);
   assert.ok(
@@ -384,14 +429,14 @@ test("readTextFile is open for the session file in main.js and nothing else", ()
     ),
   );
   assert.ok(
-    violations({ "agents.js": "readTextFile(sessionFile(c, p));" }).includes(
-      "agents.js: forbidden readTextFile",
-    ),
+    violations({
+      "agents.js": "readTextFile(sessionFile(configDir, p));",
+    }).includes("agents.js: forbidden readTextFile"),
   );
   const unguarded =
-    "class V {\n  a() {\n    readTextFile(sessionFile(c, p));\n  }\n}";
+    "class V {\n  a() {\n    readTextFile(sessionFile(configDir, p));\n  }\n}";
   assert.deepEqual(violations({ "main.js": unguarded }), [
-    "main.js: readTextFile call not behind checking(): readTextFile(sessionFile(c, p));\n  }\n}",
+    "main.js: readTextFile call not behind checking(): readTextFile(sessionFile(configDir, p));",
   ]);
 });
 
