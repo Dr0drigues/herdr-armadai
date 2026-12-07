@@ -113,3 +113,38 @@ export function badge(terminal) {
 export function jobName(terminal) {
   return label(terminal, LABELS.job);
 }
+
+/** The folder the recording hooks write in, under the project's state: a change there is a flow change. */
+export function stateFolder(root) {
+  return `${root}/${contract.project_marker.split("/")[0]}/state/claude`;
+}
+
+/**
+ * One refresh cycle of the layer: the project root of each agent that has one, and the status of each root.
+ * An agent with no folder, outside a project or without the binary is in neither map.
+ * @param {{address: string, cwd: string|null}[]} agents
+ * @param {Parameters<typeof layerRoot>[1]} io
+ * @returns {Promise<{byAgent: Map<string, string>, flows: Map<string, object>}>}
+ */
+export async function layerCycle(agents, io) {
+  const byAgent = new Map();
+  const cwds = [];
+  for (const a of agents) {
+    if (!a.cwd) continue;
+    const root = await layerRoot(a.cwd, io);
+    if (root === null) continue;
+    byAgent.set(a.address, root);
+    cwds.push(a.cwd);
+  }
+  return { byAgent, flows: await flowsByRoot(cwds, io) };
+}
+
+/** The badge of an agent row: only for an agent that belongs to a project of the layer. */
+export function agentBadge(row, byAgent) {
+  return byAgent.has(row.address) ? badge(row) : null;
+}
+
+/** The job name of a command row: only for a command whose parent belongs to a project of the layer. */
+export function commandJob(row, byAgent) {
+  return byAgent.has(row.parent) ? jobName(row) : null;
+}

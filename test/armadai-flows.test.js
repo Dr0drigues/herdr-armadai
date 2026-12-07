@@ -4,13 +4,18 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import contract from "../mods/armadai/armadai-contract.js";
 import {
+  agentBadge,
   badge,
+  commandJob,
   flowStatus,
   flowsByRoot,
   jobName,
+  layerCycle,
   parseFlowStatus,
   projectFlowStatus,
+  stateFolder,
 } from "../mods/armadai/armadai-flows.js";
+import { flowLines } from "../mods/armadai/armadai-lines.js";
 
 const ROOT = new URL("../", import.meta.url).pathname;
 const file = (p) => readFileSync(`${ROOT}${p}`, "utf8");
@@ -229,4 +234,107 @@ test("the schema is found by its key, whatever the order of the document's keys"
       ),
     true,
   );
+});
+
+const fixture = () => {
+  const MARKER = ".armadai/project.yaml";
+  const log = [];
+  const io = {
+    read: async (p) => (p === `/h/a/${MARKER}` ? "x" : null),
+    runArmadai: async (args, cwd) => {
+      log.push({ args, cwd });
+      return { code: 0, stdout: example, stderr: "" };
+    },
+    home: "/h",
+    cache: new Map(),
+    memo: {},
+  };
+  return { io, log };
+};
+const row = (address, cwd, labels = {}) => ({ address, cwd, labels });
+
+test("layerCycle: agents of one project share one call, an agent outside gets nothing (criterion 7)", async () => {
+  const { io, log } = fixture();
+  const { byAgent, flows } = await layerCycle(
+    [
+      row("t1", "/h/a/src"),
+      row("t2", "/h/a"),
+      row("t3", "/h/other"),
+      row("t4", null),
+    ],
+    io,
+  );
+  assert.deepEqual(
+    [...byAgent],
+    [
+      ["t1", "/h/a"],
+      ["t2", "/h/a"],
+    ],
+  );
+  assert.deepEqual([...flows.keys()], ["/h/a"]);
+  assert.deepEqual(log, [
+    { args: ["--version"], cwd: "/h/a" },
+    { args: ["flow", "status", "--json"], cwd: "/h/a" },
+  ]);
+});
+
+test("layerCycle with no project makes no call and returns empty maps", async () => {
+  const { io, log } = fixture();
+  const out = await layerCycle([row("t3", "/h/other")], io);
+  assert.equal(out.byAgent.size, 0);
+  assert.equal(out.flows.size, 0);
+  assert.deepEqual(log, []);
+});
+
+test("the state folder of a root is its .armadai/state/claude", () => {
+  assert.equal(stateFolder("/h/a"), "/h/a/.armadai/state/claude");
+});
+
+test("the badge shows for an agent of a project only; the job name for a command of such an agent only", () => {
+  const labels = {
+    [contract.labels.flow]: "lot",
+    [contract.labels.step]: "review",
+    [contract.labels.job]: "perf",
+  };
+  const byAgent = new Map([["t1", "/h/a"]]);
+  assert.equal(agentBadge(row("t1", "/h/a", labels), byAgent), "lot/review");
+  assert.equal(agentBadge(row("t2", "/h/x", labels), byAgent), null);
+  assert.equal(agentBadge(row("t1", "/h/a", {}), byAgent), null);
+  assert.equal(commandJob({ parent: "t1", labels }, byAgent), "perf");
+  assert.equal(commandJob({ parent: "t2", labels }, byAgent), null);
+  assert.equal(commandJob({ parent: "t1", labels: {} }, byAgent), null);
+});
+
+test("flowLines writes runs, steps and loops from the example, and nothing from a failure", () => {
+  assert.deepEqual(flowLines(parseFlowStatus(example)), [
+    { text: "review #7: in-progress", sub: false },
+    { text: "\u2713 write (writer) done", sub: true },
+    { text: "\u25cf check (checker)", sub: true },
+    { text: "write -> check x2", sub: true },
+  ]);
+  const doc = JSON.parse(example);
+  doc.runs[0].lot = null;
+  assert.equal(
+    flowLines(parseFlowStatus(JSON.stringify(doc)))[0].text,
+    "review: in-progress",
+  );
+  assert.deepEqual(flowLines({ unknownSchema: "armadai.flow-status/2" }), [
+    {
+      text: "armadai flow status: unknown schema armadai.flow-status/2",
+      sub: false,
+    },
+  ]);
+  assert.deepEqual(flowLines({ error: "failed" }), []);
+  assert.deepEqual(flowLines({ schema: "s", session: null, runs: [] }), []);
+});
+
+test("flowLines reads only paths of the contract's keys", () => {
+  const reads = new Set();
+  flowLines(spy(parseFlowStatus(example), "", reads));
+  const allowed = new Set(Object.keys(contract.flow_status.keys));
+  assert.deepEqual(
+    [...reads].filter((p) => !allowed.has(p)),
+    [],
+  );
+  assert.ok(reads.has("runs[].loops[].times"));
 });

@@ -1,4 +1,4 @@
-// Views of the mod: Agents, Long commands, Metrics, and the title bar of the live-screen window.
+// Views of the mod: Agents, Long commands, Metrics, Flows, and the title bar of the live-screen window.
 // The same View renders both: a window's title bar and lines block get props { role, terminal }.
 
 import { h_flex, v_flex } from "gpui-base";
@@ -10,6 +10,13 @@ import {
   readTargets,
   snapshot,
 } from "./agents.js";
+import {
+  agentBadge,
+  commandJob,
+  layerCycle,
+  stateFolder,
+} from "./armadai-flows.js";
+import { flowLines } from "./armadai-lines.js";
 import { MOD_NAME } from "./armadai-name.js";
 import {
   agents,
@@ -24,6 +31,7 @@ import {
   readTextFile,
   terminals,
   theme,
+  watchFolder,
   window,
 } from "./host.js";
 import {
@@ -66,13 +74,95 @@ export default class ModView extends View {
     this.claude = {};
     this.reading = false;
     this.clock = createStateClock();
+    // The layer's state: the project root of each cwd (read again when the view opens), the one binary
+    // check, the last cycle, the pending watches and whether a cycle is running.
+    this.roots = new Map();
+    this.binary = {};
+    this.layer = { byAgent: new Map(), flows: new Map() };
+    this.watches = new Map();
+    this.layerBusy = false;
     if (props()?.role === "titlebar" || checking()) return;
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
     if (props()?.role === "lines") this.refresh(cx);
     else {
       cx.timer.every(CLAUDE_MS, (cx) => this.refreshClaude(cx));
       this.refreshClaude(cx);
+      this.refreshLayer(cx);
     }
+  }
+
+  /** Effects handed to the layer; only the layer modules call them. */
+  layerIo() {
+    if (checking()) return null;
+    return {
+      runArmadai: (args, cwd) => exec("armadai", args, { cwd }),
+      read: (path) => readTextFile(path),
+      home: home(),
+      cache: this.roots,
+      memo: this.binary,
+    };
+  }
+
+  /** One layer cycle: the root of each agent and the flows of each root. Rides the 3 s refresh, no timer of its own. */
+  refreshLayer(cx) {
+    const io = this.layerIo();
+    if (io === null || this.layerBusy) return;
+    this.layerBusy = true;
+    const rows = live().agents;
+    try {
+      cx.spawn(async (cx) => {
+        try {
+          this.layer = await layerCycle(rows, io);
+          this.syncWatches(cx);
+        } finally {
+          this.layerBusy = false;
+        }
+        cx.notify();
+      });
+    } catch (e) {
+      this.layerBusy = false; // spawn itself threw: the task and its finally never ran
+      throw e;
+    }
+  }
+
+  /** One watch per project root that is shown, none for a root that went; a watch is armed again after each change. */
+  syncWatches(cx) {
+    for (const [root, w] of this.watches) {
+      if (this.layer.flows.has(root)) continue;
+      w.cancel();
+      this.watches.delete(root);
+    }
+    for (const root of this.layer.flows.keys())
+      if (!this.watches.has(root)) this.armWatch(root, cx);
+  }
+
+  armWatch(root, cx) {
+    if (checking()) return;
+    let w;
+    try {
+      w = watchFolder(stateFolder(root));
+    } catch {
+      return; // refused (too many watches): the 3 s cycle still refreshes
+    }
+    this.watches.set(root, w);
+    cx.spawn(async (cx) => {
+      try {
+        await w;
+      } catch {
+        // the folder is not there yet: the next cycle arms it again
+        if (this.watches.get(root) === w) this.watches.delete(root);
+        return;
+      }
+      if (this.watches.get(root) !== w) return; // cancelled
+      this.armWatch(root, cx);
+      this.refreshLayer(cx);
+    });
+  }
+
+  /** Cancels every watch: the section is hidden. */
+  stopWatches() {
+    for (const w of this.watches.values()) w.cancel();
+    this.watches.clear();
   }
 
   /** Reads the Claude Code metrics of each agent that runs it; skipped while hidden or during a check. */
@@ -108,7 +198,11 @@ export default class ModView extends View {
   /** Reads the last lines of the terminals in `readTargets`; skipped while hidden or during a check. */
   refresh(cx) {
     if (checking()) return;
-    if (window()?.visible === false) return;
+    if (window()?.visible === false) {
+      this.stopWatches();
+      return;
+    }
+    if (props()?.role !== "lines") this.refreshLayer(cx);
     const targets = readTargets({
       role: props()?.role,
       terminal: props()?.terminal,
@@ -194,6 +288,7 @@ export default class ModView extends View {
   }
 
   agentRow(t, a) {
+    const flowStep = agentBadge(a, this.layer.byAgent);
     return h_flex()
       .id(`agent-${a.address}`)
       .gap(8)
@@ -202,6 +297,9 @@ export default class ModView extends View {
       .hover((s) => s.bg(t.hover))
       .on_click(() => this.open(a.address))
       .child(div().flex_1().truncate().text_color(t.foreground).child(a.name))
+      .when(flowStep !== null, (el) =>
+        el.child(div().flex_none().text_color(t.dim).child(flowStep)),
+      )
       .child(
         div()
           .flex_none()
@@ -244,7 +342,7 @@ export default class ModView extends View {
               .flex_1()
               .truncate()
               .text_color(t.foreground)
-              .child(commandName(c)),
+              .child(commandJob(c, this.layer.byAgent) ?? commandName(c)),
           )
           .child(div().flex_none().text_color(t.dim).child(commandState(c)))
           .child(
@@ -280,6 +378,25 @@ export default class ModView extends View {
           div().truncate().text_size(11).text_color(t.dim).child(line),
         ),
       );
+  }
+
+  /** The Flows section: per project root, the runs, steps and loops of its last status. */
+  flowRows(t) {
+    return [...this.layer.flows].flatMap(([root, result]) => {
+      const lines = flowLines(result);
+      return [
+        this.muted(t, root),
+        ...(lines.length
+          ? lines.map((l) =>
+              div()
+                .truncate()
+                .pl(l.sub ? 12 : 0)
+                .text_color(l.sub ? t.dim : t.foreground)
+                .child(l.text),
+            )
+          : [this.muted(t, ABSENT)]),
+      ];
+    });
   }
 
   titlebar(t) {
@@ -378,6 +495,9 @@ export default class ModView extends View {
       )
       .when(claudeAgents(rows).length > 0, (el) =>
         el.child(div().text_size(11).text_color(t.dim).child(TRANSCRIPT_LIMIT)),
+      )
+      .when(this.layer.flows.size > 0, (el) =>
+        el.child(this.heading(t, SECTIONS.flows)).children(this.flowRows(t)),
       );
   }
 }

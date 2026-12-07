@@ -5,6 +5,7 @@ export const SECTIONS = {
   agents: "Agents",
   commands: "Long commands",
   metrics: "Metrics",
+  flows: "Flows",
 };
 /** The fixed line under Metrics: what the token counts cover. */
 export const TRANSCRIPT_LIMIT =

@@ -17,6 +17,12 @@ function calls(text, name) {
 
 const EXEC_TAIL = /\bexec\("tail", \["-c", "4194304", [A-Za-z_]\w*\]\)/g;
 
+// The forms main.js uses to hand its effects to the ArmadAI layer, gathered in one object; only the
+// layer modules call them. Each appears exactly once in main.js and nowhere else.
+const EXEC_ARMADAI =
+  /\brunArmadai: \(args, cwd\) => exec\("armadai", args, \{ cwd \}\),?/g;
+const READ_PATH = /\bread: \(path\) => readTextFile\(path\),?/g;
+
 const READ_SESSION =
   /\breadTextFile\(sessionFile\(configDir, [A-Za-z_]\w*\)\)/g;
 
@@ -78,7 +84,13 @@ export function violations(files) {
   for (const [name, raw] of Object.entries(files)) {
     // The one exec form, in main.js only: read the tail of a transcript. It is removed from the text
     // first, so every other rule (including no "-c") applies to what is left. checking() still guards it.
-    const text = name === "main.js" ? raw.replace(EXEC_TAIL, "") : raw;
+    const text =
+      name === "main.js"
+        ? raw
+            .replace(EXEC_TAIL, "")
+            .replace(EXEC_ARMADAI, "")
+            .replace(READ_PATH, "")
+        : raw;
     for (const [re, label] of FORBIDDEN) {
       if (re.test(text)) out.push(`${name}: forbidden ${label}`);
     }
@@ -114,6 +126,9 @@ export function violations(files) {
           `${name}: run command not in terminal.peek|agent.focus: ${c.head}`,
         );
     }
+    // main.js never reads through a `read` of its own: the one read is inside the removed form.
+    if (name === "main.js" && /\bread\s*\(/.test(body))
+      out.push("main.js: forbidden read( call");
     if (name === "main.js") out.push(...guardViolations(name, raw));
     const hostImport =
       /\bfrom\s*"(herdr|gpui-kit|gpui-base|gpui-shell)"|\bimport\s*"(herdr|gpui-kit|gpui-base|gpui-shell)"/;
@@ -124,6 +139,24 @@ export function violations(files) {
       name.startsWith("armadai-") || name === "main.js" || name === "mod.json";
     if (!mayName && /armadai/i.test(text))
       out.push(`${name}: mentions armadai outside the layer`);
+  }
+  return out;
+}
+
+/** Each effect form is in main.js exactly once and in no other file: zero or two is refused, by name. */
+export function formViolations(files) {
+  const out = [];
+  for (const [name, raw] of Object.entries(files)) {
+    for (const [label, re] of [
+      ["runArmadai", EXEC_ARMADAI],
+      ["read", READ_PATH],
+    ]) {
+      const n = (raw.match(re) ?? []).length;
+      if (name === "main.js" && n !== 1)
+        out.push(`main.js: the ${label} form appears ${n} times, expected 1`);
+      if (name !== "main.js" && n > 0)
+        out.push(`${name}: the ${label} form outside main.js`);
+    }
   }
   return out;
 }
@@ -189,6 +222,7 @@ test("the mod folder is read and holds the core files", () => {
 
 test("the mod folder has no violation", () => {
   assert.deepEqual(violations(readMod()), []);
+  assert.deepEqual(formViolations(readMod()), []);
 });
 
 const cases = [
@@ -460,10 +494,16 @@ export function nameViolations(files) {
   )
     out.push('armadai-name.js: must define MOD_NAME = "armadai" on one line');
   const main = files["main.js"] ?? "";
-  const rest = main.replace(
-    /import \{ MOD_NAME \} from "\.\/armadai-name\.js";?/,
-    "",
-  );
+  // The two effect forms and the imports of the layer modules (whose imported names must not name
+  // armadai) are the only other places main.js may carry the word.
+  const rest = main
+    .replace(/import \{ MOD_NAME \} from "\.\/armadai-name\.js";?/, "")
+    .replace(EXEC_ARMADAI, "")
+    .replace(READ_PATH, "")
+    .replace(
+      /import \{(?:(?!armadai)[^}])*\} from "\.\/armadai-(?:detect|flows|lines)\.js";?/gi,
+      "",
+    );
   if (/armadai/i.test(rest))
     out.push("main.js: names armadai outside the MOD_NAME import");
   if (!/import \{ MOD_NAME \} from "\.\/armadai-name\.js"/.test(main))
@@ -638,5 +678,86 @@ test("the layer rules do run on the real layer files: a rogue call in either is 
   assert.equal(
     rogue("armadai-detect.js", "read(markerPath(dir))", "read(dir)").length,
     1,
+  );
+});
+
+const FORM_EXEC = 'runArmadai: (args, cwd) => exec("armadai", args, { cwd }),';
+const FORM_READ = "read: (path) => readTextFile(path),";
+const NAME_LINE = 'export const MOD_NAME = "armadai";\n';
+const MOD_IMPORT = 'import { MOD_NAME } from "./armadai-name.js";\n';
+const layerMain = (exec = FORM_EXEC, read = FORM_READ, guard = GUARD) =>
+  `${MOD_IMPORT}class V {\n  layerIo() {\n    ${guard}\n    return {\n      ${exec}\n      ${read}\n      home: home(),\n    };\n  }\n}`;
+/** Every refusal a main.js text draws, from the three checks that read it. */
+const refusals = (main) => [
+  ...violations({ "main.js": main }),
+  ...formViolations({ "main.js": main }),
+  ...nameViolations({ "armadai-name.js": NAME_LINE, "main.js": main }),
+];
+
+test("main.js carries the two effect forms once, behind checking(), and nothing else of the kind", () => {
+  assert.deepEqual(refusals(layerMain()), []);
+  // The layer imports are admitted when the imported names do not name armadai.
+  const imp = 'import { layerCycle } from "./armadai-flows.js";\n';
+  assert.deepEqual(refusals(imp + layerMain()), []);
+  assert.deepEqual(
+    nameViolations({
+      "armadai-name.js": NAME_LINE,
+      "main.js": `${MOD_IMPORT}import { armadaiCycle } from "./armadai-flows.js";\n`,
+    }),
+    ["main.js: names armadai outside the MOD_NAME import"],
+  );
+});
+
+test("a mutated effects object in main.js is refused", () => {
+  const has = (main, line) =>
+    assert.ok(refusals(main).includes(line), `${line} in ${refusals(main)}`);
+  // a second copy of the exec form
+  const twice = layerMain(`${FORM_EXEC}\n      ${FORM_EXEC}`);
+  has(twice, "main.js: the runArmadai form appears 2 times, expected 1");
+  // a second command through the same binary
+  has(
+    layerMain(`${FORM_EXEC}\n      x: exec("armadai", ["rm"], { cwd }),`),
+    "main.js: forbidden exec",
+  );
+  // another cwd: the form no longer matches, so the exec is bare, and it names armadai
+  const cwd = layerMain(FORM_EXEC.replace("{ cwd }", '{ cwd: "/" }'));
+  has(cwd, "main.js: forbidden exec");
+  has(cwd, "main.js: names armadai outside the MOD_NAME import");
+  has(cwd, "main.js: the runArmadai form appears 0 times, expected 1");
+  // a read of main.js's own
+  has(
+    layerMain(FORM_EXEC, `${FORM_READ}\n      y: this.io.read("/etc/hosts"),`),
+    "main.js: forbidden read( call",
+  );
+  // the binary called by main.js itself
+  has(
+    `${layerMain()}\nfunction g(io, r) {\n  return io.runArmadai(["x"], r);\n}`,
+    "main.js: names armadai outside the MOD_NAME import",
+  );
+  // a read path that is not the plain parameter
+  const far = layerMain(FORM_EXEC, 'read: (path) => readTextFile(path + "x"),');
+  has(far, "main.js: forbidden readTextFile");
+  has(far, "main.js: the read form appears 0 times, expected 1");
+  // the object built outside the checking() guard
+  const open = refusals(layerMain(FORM_EXEC, FORM_READ, ""));
+  assert.ok(
+    open.some((l) =>
+      l.startsWith("main.js: exec call not behind checking(): "),
+    ),
+    open.join("\n"),
+  );
+});
+
+test("the effect forms are refused outside main.js", () => {
+  assert.deepEqual(formViolations({ "agents.js": `x({ ${FORM_EXEC} });` }), [
+    "agents.js: the runArmadai form outside main.js",
+  ]);
+  assert.deepEqual(formViolations({ "armadai-flows.js": FORM_READ }), [
+    "armadai-flows.js: the read form outside main.js",
+  ]);
+  assert.ok(
+    violations({ "agents.js": FORM_EXEC }).includes(
+      "agents.js: forbidden exec",
+    ),
   );
 });

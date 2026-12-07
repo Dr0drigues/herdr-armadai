@@ -180,3 +180,23 @@ test("readTargets: the list reads running commands up to max, a lines block read
     [],
   );
 });
+
+test("an agent row carries the labels of its terminal, an empty object when it has none", () => {
+  const { agents } = snapshot({
+    agents: [
+      agent({ address: "t1" }),
+      agent({ address: "t2", pane: "p2" }),
+      agent({ address: "t3", pane: "p3" }),
+    ],
+    terminals: [
+      term({ address: "t1", labels: { "x.flow": "lot", "x.step": "plan" } }),
+      term({ address: "t2", labels: { "x.flow": "task" } }),
+    ],
+    panes: [],
+    now: 9000,
+  });
+  assert.deepEqual(
+    agents.map((a) => a.labels),
+    [{ "x.flow": "lot", "x.step": "plan" }, { "x.flow": "task" }, {}],
+  );
+});
