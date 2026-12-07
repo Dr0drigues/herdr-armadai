@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { snapshot } from "../mods/armadai/agents.js";
+import { readTargets, snapshot } from "../mods/armadai/agents.js";
 
 const agent = (over) => ({
   address: "t1",
@@ -118,4 +118,25 @@ test("an empty title falls back to the address", () => {
     now: 9000,
   });
   assert.equal(agents[0].name, "t5");
+});
+
+test("readTargets: the list reads running commands up to max, a lines block reads its own terminal", () => {
+  const commands = [
+    { address: "t1", running: true },
+    { address: "t2", running: false },
+    { address: "t3", running: true },
+    { address: "t4", running: true },
+  ];
+  assert.deepEqual(readTargets({ role: undefined, commands, max: 2 }), [
+    "t1",
+    "t3",
+  ]);
+  assert.deepEqual(
+    readTargets({ role: "lines", terminal: "t9", commands, max: 2 }),
+    ["t9"],
+  );
+  assert.deepEqual(
+    readTargets({ role: "lines", terminal: null, commands, max: 2 }),
+    [],
+  );
 });

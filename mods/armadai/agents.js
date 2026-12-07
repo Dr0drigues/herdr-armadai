@@ -37,3 +37,15 @@ export function snapshot({ agents, terminals, panes, now }) {
     }));
   return { agents: rows, commands };
 }
+
+/**
+ * Terminals whose last lines are read in one cycle. The list view reads the running commands
+ * (at most `max`); a window's lines block reads only its own terminal, agent or command.
+ */
+export function readTargets({ role, terminal, commands, max }) {
+  if (role === "lines") return terminal ? [terminal] : [];
+  return commands
+    .filter((c) => c.running)
+    .slice(0, max)
+    .map((c) => c.address);
+}

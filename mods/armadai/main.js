@@ -1,9 +1,9 @@
 // Views of the mod: Agents, Long commands, Metrics, and the title bar of the live-screen window.
-// The same View renders both: a window's title bar gets props { role: "titlebar", terminal }.
+// The same View renders both: a window's title bar and lines block get props { role, terminal }.
 
 import { h_flex, v_flex } from "gpui-base";
 import { div, View } from "gpui-kit";
-import { snapshot } from "./agents.js";
+import { readTargets, snapshot } from "./agents.js";
 import { MOD_NAME } from "./armadai-name.js";
 import {
   agents,
@@ -33,6 +33,7 @@ const REFRESH_MS = 3000;
 const SCREEN_LINES = "40";
 // shortcut: at most 8 commands are read per cycle, raise it if someone runs more at once.
 const MAX_READS = 8;
+const LINES_PX = 120;
 
 function live() {
   return snapshot({
@@ -51,20 +52,24 @@ export default class ModView extends View {
     this.clock = createStateClock();
     if (props()?.role === "titlebar" || checking()) return;
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
+    if (props()?.role === "lines") this.refresh(cx);
   }
 
-  /** Reads the last lines of each running command; skipped while hidden or during a check. */
+  /** Reads the last lines of the terminals in `readTargets`; skipped while hidden or during a check. */
   refresh(cx) {
     if (checking()) return;
     if (window()?.visible === false) return;
-    const running = live()
-      .commands.filter((c) => c.running)
-      .slice(0, MAX_READS);
+    const targets = readTargets({
+      role: props()?.role,
+      terminal: props()?.terminal,
+      commands: live().commands,
+      max: MAX_READS,
+    });
     cx.spawn(async (cx) => {
-      for (const c of running) {
+      for (const address of targets) {
         try {
-          const r = await hc(["read", c.address, "--lines", SCREEN_LINES]);
-          this.screens[c.address] = r.stdout;
+          const r = await hc(["read", address, "--lines", SCREEN_LINES]);
+          this.screens[address] = r.stdout;
         } catch {
           // a terminal that went away or a read that cannot start: keep the last screen
         }
@@ -73,7 +78,7 @@ export default class ModView extends View {
     });
   }
 
-  /** Opens a terminal's live screen: a window with a title bar and the terminal itself. */
+  /** Opens a terminal's live screen: a window with a title bar, the terminal and its last lines. */
   open(address) {
     if (checking()) return;
     const name = MOD_NAME;
@@ -94,6 +99,14 @@ export default class ModView extends View {
             },
           },
           { type: "block", content: { terminal: address } },
+          {
+            type: "block",
+            size: { px: LINES_PX },
+            content: {
+              mod: name,
+              props: { role: "lines", terminal: address },
+            },
+          },
         ],
       },
     });
@@ -232,9 +245,31 @@ export default class ModView extends View {
       );
   }
 
+  /** The block under a window's terminal: the last lines read from it, or the absent value. */
+  lines(t) {
+    const screen = this.screens[props()?.terminal];
+    return v_flex()
+      .id("lines")
+      .size_full()
+      .px(10)
+      .py(4)
+      .bg(t.surface)
+      .border_t(1)
+      .border_color(t.border)
+      .overflow_y_scrollbar()
+      .text_size(11)
+      .text_color(t.dim)
+      .children(
+        screen
+          ? screen.split("\n").map((line) => div().child(line))
+          : [div().child(ABSENT)],
+      );
+  }
+
   render() {
     const t = theme();
     if (props()?.role === "titlebar") return this.titlebar(t);
+    if (props()?.role === "lines") return this.lines(t);
     const now = Date.now();
     const { agents: rows, commands } = live();
     // Ticking here, not on a timer: render runs on every change of Herdr's live data, so a state
