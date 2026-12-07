@@ -118,6 +118,16 @@ export function violations(files) {
       if (!c.ok('\\[\\s*"(ls|get|read)"'))
         out.push(`${name}: hc verb not in ls|get|read: ${c.head}`);
     }
+    // The layer's two effects belong to the layer and main.js (which hands them over). sessions.js
+    // takes an injected session reader by the same name, so a bare `read(` is open there only.
+    if (name !== "main.js" && !name.startsWith("armadai-")) {
+      if (/\brunArmadai\b/.test(body))
+        out.push(`${name}: runArmadai outside the layer`);
+      if (/\??\.\s*read\b/.test(body))
+        out.push(`${name}: member read outside the layer`);
+      if (name !== "sessions.js" && /(?<![.\w])read\s*\(/.test(body))
+        out.push(`${name}: read call outside the layer`);
+    }
     // watchFolder is open for one form, in main.js only: the state folder of a project root.
     for (const c of calls(text, "watchFolder")) {
       if (name !== "main.js" || !c.ok("stateFolder\\([A-Za-z_]\\w*\\)\\)"))
@@ -136,6 +146,12 @@ export function violations(files) {
     // main.js never reads through a `read` of its own: the one read is inside the removed form.
     if (name === "main.js" && /\bread\s*\(/.test(body))
       out.push("main.js: forbidden read( call");
+    // Nor a `read` taken out of an object to be called under another name, or kept as a value.
+    if (
+      name === "main.js" &&
+      /\.\s*read\b|\{[^{}]*\bread\b[^{}]*\}\s*=[^=]/.test(body)
+    )
+      out.push("main.js: read taken out of an object");
     if (name === "main.js") out.push(...guardViolations(name, raw));
     const hostImport =
       /\bfrom\s*"(herdr|gpui-kit|gpui-base|gpui-shell)"|\bimport\s*"(herdr|gpui-kit|gpui-base|gpui-shell)"/;
@@ -583,6 +599,11 @@ export function layerViolations(files) {
     const text = raw.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (c) =>
       c.replace(/[^\n]/g, " "),
     );
+    // A member access (`io.read(...)`, `o?.runArmadai`) is no exact form and no parameter: refused.
+    for (const m of text.matchAll(/\??\.\s*(runArmadai|read)\b/g))
+      out.push(
+        `${name}: ${m[1]} member access: ${text.slice(m.index, m.index + 40)}`,
+      );
     for (const [fn, forms] of Object.entries(LAYER_CALLS)) {
       for (const m of text.matchAll(new RegExp(`(?<![.\\w])${fn}\\b`, "g"))) {
         const rest = text.slice(m.index);
@@ -805,4 +826,71 @@ test("watchFolder admits watchFolder(stateFolder(<ident>)) in a guarded main.js,
       "main.js: watchFolder used other than as a direct call",
     ),
   );
+});
+
+test("a member access to runArmadai or read is refused in the layer, whatever the call", () => {
+  for (const [text, fn] of [
+    ['return io.runArmadai(["rm", "-rf"], "/");', "runArmadai"],
+    ['return io.read("/etc/hosts");', "read"],
+    ["const f = io.read;", "read"],
+    ["return io?.runArmadai;", "runArmadai"],
+  ]) {
+    const v = layerViolations({ "armadai-a.js": text });
+    assert.equal(v.length, 1, text);
+    assert.ok(v[0].startsWith(`armadai-a.js: ${fn} member access: `), v[0]);
+  }
+  // the real layer files, with a rogue member call slipped in
+  const files = readMod();
+  for (const name of ["armadai-flows.js", "armadai-detect.js"])
+    assert.ok(
+      layerViolations({
+        [name]: `${files[name]}\nexport const x = (io) => io.read("/etc/hosts");`,
+      }).some((l) => l.includes("read member access")),
+      name,
+    );
+});
+
+test("runArmadai and read are the layer's: refused in every other file but main.js, the session reader apart", () => {
+  const peek = 'export function peek(io) { return io.read("/etc/hosts"); }';
+  assert.ok(
+    violations({ "agents.js": peek }).includes(
+      "agents.js: member read outside the layer",
+    ),
+  );
+  assert.ok(
+    violations({ "agents.js": "export const p = (read) => read(1);" }).includes(
+      "agents.js: read call outside the layer",
+    ),
+  );
+  assert.ok(
+    violations({ "labels.js": "const f = io?.runArmadai;" }).includes(
+      "labels.js: runArmadai outside the layer",
+    ),
+  );
+  // the injected session reader of sessions.js is the one bare read( that stays open
+  assert.deepEqual(
+    violations({ "sessions.js": "export const s = (read) => read(1);" }),
+    [],
+  );
+  assert.ok(
+    violations({ "sessions.js": peek }).includes(
+      "sessions.js: member read outside the layer",
+    ),
+  );
+});
+
+test("main.js refuses a read taken out of an object or kept as a value", () => {
+  for (const body of [
+    'const { read: r } = io; r("/etc/hosts");',
+    "const { read } = io;",
+    "const r = io.read;",
+  ])
+    assert.ok(
+      violations({ "main.js": inMain(body) }).includes(
+        "main.js: read taken out of an object",
+      ),
+      body,
+    );
+  // the object of the real effects form is not a destructuring
+  assert.deepEqual(refusals(layerMain()), []);
 });
