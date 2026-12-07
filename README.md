@@ -1,3 +1,31 @@
 # herdr-armadai
 
 A Herdr.app mod that shows each agent's live screen, the long commands they run and per-agent metrics, with an extra layer for projects that use [ArmadAI](https://github.com/Dr0drigues/armadai).
+
+## Install
+
+Copy the folder `mods/armadai` of this repository into `~/.config/herdr-app/mods/`, for example `cp -R mods/armadai ~/.config/herdr-app/mods/armadai`. Nothing in this repository installs it for you. The first time Herdr sees the folder it docks the mod on the right (`mod.json`: `place: "right"`, `size: 360`); after that, your layouts decide. Saving a file of the folder reloads the mod.
+
+Herdr also writes `jsconfig.json` and `gpui-kit.d.ts` into the mod's folder. They are not part of this repository.
+
+The Herdr interface the mod relies on was measured with herdr-app 0.1.20 and hc 0.1.23. It is not versioned by Herdr and may change in an update: run `herdr-app check ~/.config/herdr-app/mods/armadai` after updating Herdr.
+
+## What it reads and runs
+
+The mod is trusted code that runs with your rights and is not isolated. This is everything the core does outside its own folder:
+
+- It reads Herdr's live lists (`agents()`, `terminals()`, `panes()`) and the theme. It rereads them every 3 seconds, in memory, without starting any program.
+- It runs `hc read <terminal> --lines 40`, every 3 seconds, for each long command that is running (at most 8), to show its last lines. It does so only while the Herdr window is visible.
+- While a terminal's window is open, it also runs `hc read <terminal> --lines 40` every 3 seconds for that terminal (an agent or a command), to show its last lines under it, only while the Herdr window is visible, and stops when you close the window.
+- It opens a window (`openOverlay`) with the terminal you clicked, and closes it with its `Close` button.
+- It keeps the time each agent spends in each state in memory, since the mod started. Nothing is written to disk.
+
+It writes no file, uses no network, and starts no program other than `hc`, with the verbs `ls`, `get` and `read` only. A test of the content of `mods/armadai` refuses anything else. This test reads the source text: it guards against an accidental drift, not against a hostile change, and it cannot see values computed while the mod runs. Read the code before installing a version you did not review.
+
+## ArmadAI layer
+
+To be written with the ArmadAI layer.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

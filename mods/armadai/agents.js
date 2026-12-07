@@ -1,0 +1,51 @@
+// Pure: turns Herdr's live lists into rows. No effect, no clock (`now` is passed in).
+
+/** A pane's live folder, by pane id. */
+function cwdByPane(panes) {
+  return new Map((panes ?? []).map((p) => [p.pane, p.cwd ?? null]));
+}
+
+/**
+ * @param {{agents: object[], terminals: object[], panes: object[], now: number}} input
+ * @returns {{agents: object[], commands: object[]}}
+ */
+export function snapshot({ agents, terminals, panes, now }) {
+  const cwds = cwdByPane(panes);
+  const agentSet = new Set(agents.map((a) => a.address));
+  const rows = agents.map((a) => ({
+    address: a.address,
+    name: a.pane_name || a.title || a.address,
+    status: a.status,
+    since: a.since ?? null,
+    inStateMs: a.since == null ? null : now - a.since,
+    programName: a.program?.name ?? null,
+    cwd: cwds.get(a.pane) ?? null,
+  }));
+  // A command is a terminal with a parent that agents() does not list (measured with herdr-app 0.1.20).
+  const commands = terminals
+    .filter((t) => t.parent && !agentSet.has(t.address))
+    .map((t) => ({
+      address: t.address,
+      parent: t.parent,
+      argv: t.argv ?? null,
+      state: t.state,
+      startedMs: t.created_ms ?? null,
+      endedMs: t.finished_ms ?? null,
+      exitCode: t.exit_code ?? null,
+      running: t.state === "live",
+      labels: t.labels ?? {},
+    }));
+  return { agents: rows, commands };
+}
+
+/**
+ * Terminals whose last lines are read in one cycle. The list view reads the running commands
+ * (at most `max`); a window's lines block reads only its own terminal, agent or command.
+ */
+export function readTargets({ role, terminal, commands, max }) {
+  if (role === "lines") return terminal ? [terminal] : [];
+  return commands
+    .filter((c) => c.running)
+    .slice(0, max)
+    .map((c) => c.address);
+}

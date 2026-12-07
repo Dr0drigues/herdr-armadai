@@ -1,0 +1,381 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+const MOD = new URL("../mods/armadai/", import.meta.url).pathname;
+
+/** Calls found in `text`, with the text that follows the opening parenthesis. */
+function calls(text, name) {
+  const re = new RegExp(`\\b${name}\\s*\\(`, "g");
+  return [...text.matchAll(re)].map((m) => ({
+    head: text.slice(m.index, m.index + 80),
+    ok: (allowed) =>
+      new RegExp(`^${name}\\s*\\(\\s*${allowed}`).test(text.slice(m.index)),
+  }));
+}
+
+const FORBIDDEN = [
+  [/\bfetch\b/, "fetch"],
+  [/\bwriteTextFile\b/, "writeTextFile"],
+  [/\blocalStorage\b/, "localStorage"],
+  [/\beval\b/, "eval"],
+  [/\bFunction\b/, "Function"],
+  [/\bglobalThis\b/, "globalThis"],
+  [/\bconstructor\b/, "constructor"],
+  [/\bself\b/, "self"],
+  [/sh -c/, "sh -c"],
+  [/"-c"/, '"-c"'],
+  [/fs\/promises/, "fs/promises"],
+  [/\bimport\s*\(/, "dynamic import"],
+];
+
+/** In main.js, each exec, hc and openOverlay call sits in a function that first returns when checking() is true. */
+function guardViolations(name, source) {
+  // Comments are blanked (same length), so a guard quoted in a comment does not count.
+  const text = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (c) =>
+    c.replace(/[^\n]/g, " "),
+  );
+  const header = /^(?: {2})?(?:async )?(?:function )?\w+\([^)]*\)\s*\{$/gm;
+  const starts = [0, ...[...text.matchAll(header)].map((m) => m.index)];
+  const out = [];
+  starts.forEach((start, i) => {
+    const chunk = text.slice(start, starts[i + 1] ?? text.length);
+    for (const m of chunk.matchAll(/\b(hc|openOverlay)\s*\(/g)) {
+      if (!/if \(checking\(\)\) return/.test(chunk.slice(0, m.index)))
+        out.push(
+          `${name}: ${m[1]} call not behind checking(): ${chunk.slice(m.index, m.index + 40)}`,
+        );
+    }
+  });
+  return out;
+}
+
+/** @param {Record<string, string>} files name -> text. Returns one line per violation, naming the file. */
+export function violations(files) {
+  const out = [];
+  for (const [name, text] of Object.entries(files)) {
+    for (const [re, label] of FORBIDDEN) {
+      if (re.test(text)) out.push(`${name}: forbidden ${label}`);
+    }
+    // Import and export lists name the host functions without using them; everything else is checked.
+    const body = text.replace(
+      /\b(?:import|export)\s*\{[^}]*\}\s*from\s*"[^"]*";?/g,
+      "",
+    );
+    // No `as` in any import or export list, and no re-export outside host.js.
+    if (
+      /\b(?:import|export)\s*(?:\{[^}]*\bas\b[^}]*\}|\*\s*as\b)/.test(text) ||
+      (name !== "host.js" &&
+        /\bexport\s*(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s*from\b/.test(text))
+    )
+      out.push(`${name}: renamed import or export, or a re-export`);
+    for (const word of ["hc", "exec", "run"]) {
+      if (new RegExp(`\\b${word}\\b(?!\\s*\\()`).test(body))
+        out.push(`${name}: ${word} used other than as a direct call`);
+    }
+    // readTextFile is closed in M1: a later task opens it with an explicit list of sources.
+    if (/\breadTextFile\b/.test(body))
+      out.push(`${name}: forbidden readTextFile`);
+    for (const c of calls(text, "hc")) {
+      if (!c.ok('\\[\\s*"(ls|get|read)"'))
+        out.push(`${name}: hc verb not in ls|get|read: ${c.head}`);
+    }
+    // exec is closed in M1, like readTextFile: a later task opens it with an explicit list of commands.
+    if (/\bexec\s*\(/.test(body)) out.push(`${name}: forbidden exec`);
+    for (const c of calls(text, "run")) {
+      if (!c.ok('"(terminal\\.peek|agent\\.focus)"'))
+        out.push(
+          `${name}: run command not in terminal.peek|agent.focus: ${c.head}`,
+        );
+    }
+    if (name === "main.js") out.push(...guardViolations(name, text));
+    const hostImport =
+      /\bfrom\s*"(herdr|gpui-kit|gpui-base|gpui-shell)"|\bimport\s*"(herdr|gpui-kit|gpui-base|gpui-shell)"/;
+    if (hostImport.test(text) && name !== "main.js" && name !== "host.js") {
+      out.push(`${name}: imports herdr or gpui-kit`);
+    }
+    const mayName =
+      name.startsWith("armadai-") || name === "main.js" || name === "mod.json";
+    if (!mayName && /armadai/i.test(text))
+      out.push(`${name}: mentions armadai outside the layer`);
+  }
+  return out;
+}
+
+/** One line per entry that is not a plain .js, .json or .svg file: nothing is skipped in silence. */
+export function entryViolations(entries) {
+  return entries
+    .filter((e) => !(e.file && /^[^.].*\.(js|json|svg)$/.test(e.name)))
+    .map((e) => `${e.name}: not a plain .js, .json or .svg file`);
+}
+
+function readEntries() {
+  return readdirSync(MOD, { withFileTypes: true }).map((d) => ({
+    name: d.name,
+    file: d.isFile(),
+  }));
+}
+
+function readMod() {
+  const files = {};
+  for (const e of readEntries()) {
+    if (entryViolations([e]).length === 0)
+      files[e.name] = readFileSync(join(MOD, e.name), "utf8");
+  }
+  return files;
+}
+
+test("every entry of the mod folder is a plain file the checks read", () => {
+  assert.deepEqual(entryViolations(readEntries()), []);
+});
+
+test("entries other than plain .js, .json or .svg files are refused", () => {
+  const entries = [
+    { name: "ok.js", file: true },
+    { name: "mod.json", file: true },
+    { name: "icon.svg", file: true },
+    { name: "extra.mjs", file: true },
+    { name: "lib", file: false },
+    { name: "linked.js", file: false },
+    { name: ".hidden.js", file: true },
+    { name: "notes.txt", file: true },
+  ];
+  assert.deepEqual(entryViolations(entries), [
+    "extra.mjs: not a plain .js, .json or .svg file",
+    "lib: not a plain .js, .json or .svg file",
+    "linked.js: not a plain .js, .json or .svg file",
+    ".hidden.js: not a plain .js, .json or .svg file",
+    "notes.txt: not a plain .js, .json or .svg file",
+  ]);
+});
+
+test("the mod folder is read and holds the core files", () => {
+  const names = Object.keys(readMod());
+  for (const n of [
+    "host.js",
+    "agents.js",
+    "metrics.js",
+    "labels.js",
+    "main.js",
+  ])
+    assert.ok(names.includes(n), n);
+});
+
+test("the mod folder has no violation", () => {
+  assert.deepEqual(violations(readMod()), []);
+});
+
+const cases = [
+  ["agents.js", 'fetch("x");', "agents.js: forbidden fetch"],
+  ["agents.js", "writeTextFile(p, t);", "agents.js: forbidden writeTextFile"],
+  ["agents.js", 'go(["-c", "x"]);', 'agents.js: forbidden "-c"'],
+  [
+    "agents.js",
+    'hc(["send", "t1", "x"]);',
+    'agents.js: hc verb not in ls|get|read: hc(["send", "t1", "x"]);',
+  ],
+  ["agents.js", 'exec("rm", ["x"]);', "agents.js: forbidden exec"],
+  [
+    "agents.js",
+    'run("terminal.kill", {});',
+    'agents.js: run command not in terminal.peek|agent.focus: run("terminal.kill", {});',
+  ],
+  [
+    "agents.js",
+    'import { x } from "herdr";',
+    "agents.js: imports herdr or gpui-kit",
+  ],
+  [
+    "metrics.js",
+    'const n = "armadai";',
+    "metrics.js: mentions armadai outside the layer",
+  ],
+];
+const GUARD = "if (checking()) return;";
+cases.push(
+  [
+    "main.js",
+    `class V {\n  a() {\n    // ${GUARD}\n    hc(["read", t]);\n  }\n}`,
+    'main.js: hc call not behind checking(): hc(["read", t]);\n  }\n}',
+  ],
+  [
+    "main.js",
+    'class V {\n  a() {\n    hc(["read", t]);\n  }\n}',
+    'main.js: hc call not behind checking(): hc(["read", t]);\n  }\n}',
+  ],
+  [
+    "main.js",
+    `class V {\n  a() {\n    ${GUARD}\n  }\n  b() {\n    openOverlay({});\n  }\n}`,
+    "main.js: openOverlay call not behind checking(): openOverlay({});\n  }\n}",
+  ],
+  ["main.js", 'exec("tail", []);', "main.js: forbidden exec"],
+);
+cases.push(
+  [
+    "metrics.js",
+    'import { exec } from "./host.js";\nexport function f(p) { return exec("tail", ["-n", "1", p]); }',
+    "metrics.js: forbidden exec",
+  ],
+  [
+    "main.js",
+    `class V {\n  a() {\n    ${GUARD}\n    return exec("tail", ["-n", "40"]);\n  }\n}`,
+    "main.js: forbidden exec",
+  ],
+  [
+    "armadai-x.js",
+    'exec("armadai", ["--version"]);',
+    "armadai-x.js: forbidden exec",
+  ],
+  [
+    "util.js",
+    'export { hc as look } from "./host.js";',
+    "util.js: renamed import or export, or a re-export",
+  ],
+  [
+    "agents.js",
+    'import { hc as h } from "./host";',
+    "agents.js: renamed import or export, or a re-export",
+  ],
+  [
+    "util.js",
+    'export { look } from "./other.js";',
+    "util.js: renamed import or export, or a re-export",
+  ],
+  [
+    "util.js",
+    'export * from "./other.js";',
+    "util.js: renamed import or export, or a re-export",
+  ],
+  [
+    "agents.js",
+    'const g = (() => {}).constructor("return this")();',
+    "agents.js: forbidden constructor",
+  ],
+  ["agents.js", 'self["fe" + "tch"]("x");', "agents.js: forbidden self"],
+  [
+    "agents.js",
+    'import { hc as h } from "./host.js";\nh(["send", "t1", "x"]);',
+    "agents.js: renamed import or export, or a re-export",
+  ],
+  [
+    "agents.js",
+    'import * as host from "./host.js";',
+    "agents.js: renamed import or export, or a re-export",
+  ],
+  [
+    "agents.js",
+    "const h = hc;",
+    "agents.js: hc used other than as a direct call",
+  ],
+  [
+    "agents.js",
+    "hc.call(null, []);",
+    "agents.js: hc used other than as a direct call",
+  ],
+  [
+    "agents.js",
+    "const h = exec;",
+    "agents.js: exec used other than as a direct call",
+  ],
+  [
+    "agents.js",
+    "const h = run;",
+    "agents.js: run used other than as a direct call",
+  ],
+  ["agents.js", "const r = readTextFile;", "agents.js: forbidden readTextFile"],
+  [
+    "agents.js",
+    'readTextFile("/etc/hosts");',
+    "agents.js: forbidden readTextFile",
+  ],
+  ["agents.js", 'eval("fe" + "tch(1)");', "agents.js: forbidden eval"],
+  ["agents.js", 'new Function("return 1");', "agents.js: forbidden Function"],
+  [
+    "agents.js",
+    'globalThis["fe" + "tch"]("x");',
+    "agents.js: forbidden globalThis",
+  ],
+  [
+    "agents.js",
+    'localStorage["setItem"]("k", "v");',
+    "agents.js: forbidden localStorage",
+  ],
+);
+for (const [name, text, expected] of cases) {
+  test(`refuses ${expected}`, () => {
+    assert.deepEqual(violations({ [name]: text }), [expected]);
+  });
+}
+
+test("accepts the allowed calls, and the host import in host.js and main.js", () => {
+  const ok =
+    'hc(["read", t, "--lines", "40"]); hc(["ls"]); hc(["get", t]); run("agent.focus", {});';
+  assert.deepEqual(violations({ "armadai-x.js": ok }), []);
+  const imp = 'import { a } from "herdr";';
+  assert.deepEqual(violations({ "host.js": imp, "main.js": imp }), []);
+  const guarded = `class V {\n  a() {\n    ${GUARD}\n    hc(["read", t]);\n    openOverlay({});\n  }\n}`;
+  assert.deepEqual(violations({ "main.js": guarded }), []);
+});
+
+/** The mod's name is written once, in armadai-name.js; main.js only imports it (a copy is renamed there). */
+export function nameViolations(files) {
+  const out = [];
+  if (
+    files["armadai-name.js"]?.includes(
+      'export const MOD_NAME = "armadai";\n',
+    ) !== true
+  )
+    out.push('armadai-name.js: must define MOD_NAME = "armadai" on one line');
+  const main = files["main.js"] ?? "";
+  const rest = main.replace(
+    /import \{ MOD_NAME \} from "\.\/armadai-name\.js";?/,
+    "",
+  );
+  if (/armadai/i.test(rest))
+    out.push("main.js: names armadai outside the MOD_NAME import");
+  if (!/import \{ MOD_NAME \} from "\.\/armadai-name\.js"/.test(main))
+    out.push("main.js: does not import MOD_NAME");
+  return out;
+}
+
+test("the mod name is written once, in armadai-name.js", () => {
+  assert.deepEqual(nameViolations(readMod()), []);
+});
+
+test("nameViolations refuses a name written in main.js and a missing constant", () => {
+  const name = 'export const MOD_NAME = "armadai";\n';
+  const imp = 'import { MOD_NAME } from "./armadai-name.js";\n';
+  assert.deepEqual(
+    nameViolations({ "armadai-name.js": name, "main.js": imp }),
+    [],
+  );
+  assert.deepEqual(
+    nameViolations({
+      "armadai-name.js": name,
+      "main.js": `${imp}const n = "armadai";`,
+    }),
+    ["main.js: names armadai outside the MOD_NAME import"],
+  );
+  for (const bad of [
+    "class ArmadaiView {}",
+    '.id("armadai-root")',
+    '.id("armadai root")',
+    "// Armadai",
+  ])
+    assert.deepEqual(
+      nameViolations({ "armadai-name.js": name, "main.js": `${imp}${bad}` }),
+      ["main.js: names armadai outside the MOD_NAME import"],
+    );
+  assert.deepEqual(nameViolations({ "main.js": imp }), [
+    'armadai-name.js: must define MOD_NAME = "armadai" on one line',
+  ]);
+  assert.deepEqual(nameViolations({ "armadai-name.js": name, "main.js": "" }), [
+    "main.js: does not import MOD_NAME",
+  ]);
+});
+
+test("an exported function that calls Array.from is not a re-export", () => {
+  const text = "export function ids(m) {\n  return Array.from(m.keys());\n}";
+  assert.deepEqual(violations({ "metrics.js": text }), []);
+});
