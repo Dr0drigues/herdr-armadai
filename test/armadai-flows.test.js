@@ -214,7 +214,7 @@ test("the files under contract/ are byte copies of armadai's (a reformat goes re
   );
 });
 
-test("the schema is found by its key, whatever the order of the contract's keys", async () => {
+test("the schema is found by its key, whatever the order of the document's keys", async () => {
   // A document whose first key is not the schema still has its schema read.
   const doc = JSON.parse(example);
   const { schema, ...rest } = doc;
