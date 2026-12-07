@@ -306,3 +306,46 @@ test("accepts the allowed calls, and the host import in host.js and main.js", ()
   const guarded = `class V {\n  a() {\n    ${GUARD}\n    hc(["read", t]);\n    exec("tail", []);\n    openOverlay({});\n  }\n}`;
   assert.deepEqual(violations({ "main.js": guarded }), []);
 });
+
+/** The mod's name is written once, in armadai-name.js; main.js only imports it (a copy is renamed there). */
+export function nameViolations(files) {
+  const out = [];
+  if (
+    files["armadai-name.js"]?.includes(
+      'export const MOD_NAME = "armadai";\n',
+    ) !== true
+  )
+    out.push('armadai-name.js: must define MOD_NAME = "armadai" on one line');
+  const main = files["main.js"] ?? "";
+  if (/["'`]armadai["'`]/.test(main))
+    out.push("main.js: writes the mod name instead of MOD_NAME");
+  if (!/import \{ MOD_NAME \} from "\.\/armadai-name\.js"/.test(main))
+    out.push("main.js: does not import MOD_NAME");
+  return out;
+}
+
+test("the mod name is written once, in armadai-name.js", () => {
+  assert.deepEqual(nameViolations(readMod()), []);
+});
+
+test("nameViolations refuses a name written in main.js and a missing constant", () => {
+  const name = 'export const MOD_NAME = "armadai";\n';
+  const imp = 'import { MOD_NAME } from "./armadai-name.js";\n';
+  assert.deepEqual(
+    nameViolations({ "armadai-name.js": name, "main.js": imp }),
+    [],
+  );
+  assert.deepEqual(
+    nameViolations({
+      "armadai-name.js": name,
+      "main.js": `${imp}const n = "armadai";`,
+    }),
+    ["main.js: writes the mod name instead of MOD_NAME"],
+  );
+  assert.deepEqual(nameViolations({ "main.js": imp }), [
+    'armadai-name.js: must define MOD_NAME = "armadai" on one line',
+  ]);
+  assert.deepEqual(nameViolations({ "armadai-name.js": name, "main.js": "" }), [
+    "main.js: does not import MOD_NAME",
+  ]);
+});

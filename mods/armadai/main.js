@@ -4,6 +4,7 @@
 import { h_flex, v_flex } from "gpui-base";
 import { div, View } from "gpui-kit";
 import { snapshot } from "./agents.js";
+import { MOD_NAME } from "./armadai-name.js";
 import {
   agents,
   checking,
@@ -32,11 +33,6 @@ const REFRESH_MS = 3000;
 const SCREEN_LINES = "40";
 // shortcut: at most 8 commands are read per cycle, raise it if someone runs more at once.
 const MAX_READS = 8;
-
-/** The mod's own name: never written in the code, so a trial copy opens itself and not the real mod. */
-function modName() {
-  return props()?.mod ?? "armadai";
-}
 
 function live() {
   return snapshot({
@@ -80,7 +76,7 @@ export default class ArmadaiView extends View {
   /** Opens a terminal's live screen: a window with a title bar and the terminal itself. */
   open(address) {
     if (checking()) return;
-    const name = modName();
+    const name = MOD_NAME;
     openOverlay({
       kind: "window",
       key: `${name}-${address}`,
