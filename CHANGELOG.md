@@ -1,0 +1,13 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- Agents: each agent's state, time in that state and program; a click opens its live screen in a window.
+- Long commands: terminals started with `hc run` by an agent, with their command, state, duration and last lines.
+- Metrics: time per state while the mod runs; for Claude Code agents, model, input, output, cache read and cache created tokens, and the context of the last turn, read from the end of the transcript.
+- ArmadAI layer, for agents whose project has `.armadai/project.yaml` and an `armadai` binary in `PATH`: live flows, and the flow and step of each agent.

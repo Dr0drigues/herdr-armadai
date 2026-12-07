@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Rejects a commit message whose first line is not a Conventional Commit.
+set -eu
+
+first_line=$(head -n 1 "$1")
+
+case "$first_line" in
+  "Merge "*) exit 0 ;;
+esac
+
+pattern='^(feat|fix|refactor|docs|test|chore|ci|perf|style|build|revert)(\(.+\))?!?: .+'
+if [[ ! "$first_line" =~ $pattern ]]; then
+  echo "Invalid commit message: $first_line" >&2
+  echo "Use Conventional Commits, for example: feat: add a view, fix(core): handle an empty list" >&2
+  echo "Types: feat fix refactor docs test chore ci perf style build revert" >&2
+  exit 1
+fi
