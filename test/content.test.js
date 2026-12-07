@@ -41,7 +41,7 @@ function guardViolations(name, source) {
   const out = [];
   starts.forEach((start, i) => {
     const chunk = text.slice(start, starts[i + 1] ?? text.length);
-    for (const m of chunk.matchAll(/\b(exec|hc|openOverlay)\s*\(/g)) {
+    for (const m of chunk.matchAll(/\b(hc|openOverlay)\s*\(/g)) {
       if (!/if \(checking\(\)\) return/.test(chunk.slice(0, m.index)))
         out.push(
           `${name}: ${m[1]} call not behind checking(): ${chunk.slice(m.index, m.index + 40)}`,
@@ -81,10 +81,8 @@ export function violations(files) {
       if (!c.ok('\\[\\s*"(ls|get|read)"'))
         out.push(`${name}: hc verb not in ls|get|read: ${c.head}`);
     }
-    for (const c of calls(text, "exec")) {
-      if (!c.ok('"(tail|armadai)"'))
-        out.push(`${name}: exec command not in tail|armadai: ${c.head}`);
-    }
+    // exec is closed in M1, like readTextFile: a later task opens it with an explicit list of commands.
+    if (/\bexec\s*\(/.test(body)) out.push(`${name}: forbidden exec`);
     for (const c of calls(text, "run")) {
       if (!c.ok('"(terminal\\.peek|agent\\.focus)"'))
         out.push(
@@ -177,11 +175,7 @@ const cases = [
     'hc(["send", "t1", "x"]);',
     'agents.js: hc verb not in ls|get|read: hc(["send", "t1", "x"]);',
   ],
-  [
-    "agents.js",
-    'exec("rm", ["x"]);',
-    'agents.js: exec command not in tail|armadai: exec("rm", ["x"]);',
-  ],
+  ["agents.js", 'exec("rm", ["x"]);', "agents.js: forbidden exec"],
   [
     "agents.js",
     'run("terminal.kill", {});',
@@ -215,13 +209,24 @@ cases.push(
     `class V {\n  a() {\n    ${GUARD}\n  }\n  b() {\n    openOverlay({});\n  }\n}`,
     "main.js: openOverlay call not behind checking(): openOverlay({});\n  }\n}",
   ],
-  [
-    "main.js",
-    'exec("tail", []);',
-    'main.js: exec call not behind checking(): exec("tail", []);',
-  ],
+  ["main.js", 'exec("tail", []);', "main.js: forbidden exec"],
 );
 cases.push(
+  [
+    "metrics.js",
+    'import { exec } from "./host.js";\nexport function f(p) { return exec("tail", ["-n", "1", p]); }',
+    "metrics.js: forbidden exec",
+  ],
+  [
+    "main.js",
+    `class V {\n  a() {\n    ${GUARD}\n    return exec("tail", ["-n", "40"]);\n  }\n}`,
+    "main.js: forbidden exec",
+  ],
+  [
+    "armadai-x.js",
+    'exec("armadai", ["--version"]);',
+    "armadai-x.js: forbidden exec",
+  ],
   [
     "util.js",
     'export { hc as look } from "./host.js";',
@@ -305,11 +310,11 @@ for (const [name, text, expected] of cases) {
 
 test("accepts the allowed calls, and the host import in host.js and main.js", () => {
   const ok =
-    'hc(["read", t, "--lines", "40"]); hc(["ls"]); hc(["get", t]); exec("tail", []); exec("armadai", []); run("agent.focus", {});';
+    'hc(["read", t, "--lines", "40"]); hc(["ls"]); hc(["get", t]); run("agent.focus", {});';
   assert.deepEqual(violations({ "armadai-x.js": ok }), []);
   const imp = 'import { a } from "herdr";';
   assert.deepEqual(violations({ "host.js": imp, "main.js": imp }), []);
-  const guarded = `class V {\n  a() {\n    ${GUARD}\n    hc(["read", t]);\n    exec("tail", []);\n    openOverlay({});\n  }\n}`;
+  const guarded = `class V {\n  a() {\n    ${GUARD}\n    hc(["read", t]);\n    openOverlay({});\n  }\n}`;
   assert.deepEqual(violations({ "main.js": guarded }), []);
 });
 
@@ -323,8 +328,12 @@ export function nameViolations(files) {
   )
     out.push('armadai-name.js: must define MOD_NAME = "armadai" on one line');
   const main = files["main.js"] ?? "";
-  if (/["'`]armadai["'`]/.test(main))
-    out.push("main.js: writes the mod name instead of MOD_NAME");
+  const rest = main.replace(
+    /import \{ MOD_NAME \} from "\.\/armadai-name\.js";?/,
+    "",
+  );
+  if (/armadai/i.test(rest))
+    out.push("main.js: names armadai outside the MOD_NAME import");
   if (!/import \{ MOD_NAME \} from "\.\/armadai-name\.js"/.test(main))
     out.push("main.js: does not import MOD_NAME");
   return out;
@@ -346,8 +355,18 @@ test("nameViolations refuses a name written in main.js and a missing constant", 
       "armadai-name.js": name,
       "main.js": `${imp}const n = "armadai";`,
     }),
-    ["main.js: writes the mod name instead of MOD_NAME"],
+    ["main.js: names armadai outside the MOD_NAME import"],
   );
+  for (const bad of [
+    "class ArmadaiView {}",
+    '.id("armadai-root")',
+    '.id("armadai root")',
+    "// Armadai",
+  ])
+    assert.deepEqual(
+      nameViolations({ "armadai-name.js": name, "main.js": `${imp}${bad}` }),
+      ["main.js: names armadai outside the MOD_NAME import"],
+    );
   assert.deepEqual(nameViolations({ "main.js": imp }), [
     'armadai-name.js: must define MOD_NAME = "armadai" on one line',
   ]);

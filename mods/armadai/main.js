@@ -43,7 +43,7 @@ function live() {
   });
 }
 
-export default class ArmadaiView extends View {
+export default class ModView extends View {
   init(_p, cx) {
     this.screens = {};
     this.firstSeen = new Map();
@@ -242,7 +242,7 @@ export default class ArmadaiView extends View {
     this.clock = tick(this.clock, rows, now);
     const none = (text) => this.muted(t, text);
     return v_flex()
-      .id("armadai-root")
+      .id("root")
       .size_full()
       .px(10)
       .pb(10)
