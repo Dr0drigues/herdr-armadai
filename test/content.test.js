@@ -118,14 +118,13 @@ export function violations(files) {
       if (!c.ok('\\[\\s*"(ls|get|read)"'))
         out.push(`${name}: hc verb not in ls|get|read: ${c.head}`);
     }
-    // The layer's two effects belong to the layer and main.js (which hands them over). sessions.js
-    // takes an injected session reader by the same name, so a bare `read(` is open there only.
+    // The layer's two effects belong to the layer and main.js (which hands them over).
     if (name !== "main.js" && !name.startsWith("armadai-")) {
       if (/\brunArmadai\b/.test(body))
         out.push(`${name}: runArmadai outside the layer`);
       if (/\.\s*read\b/.test(body))
         out.push(`${name}: member read outside the layer`);
-      if (name !== "sessions.js" && /(?<![.\w])read\s*\(/.test(body))
+      if (/(?<![.\w])read\s*\(/.test(body))
         out.push(`${name}: read call outside the layer`);
     }
     // watchFolder is open for one form, in main.js only: the state folder of a project root.
@@ -850,7 +849,7 @@ test("a member access to runArmadai or read is refused in the layer, whatever th
     );
 });
 
-test("runArmadai and read are the layer's: refused in every other file but main.js, the session reader apart", () => {
+test("runArmadai and read are the layer's: refused in every other file but main.js", () => {
   const peek = 'export function peek(io) { return io.read("/etc/hosts"); }';
   assert.ok(
     violations({ "agents.js": peek }).includes(
@@ -867,14 +866,16 @@ test("runArmadai and read are the layer's: refused in every other file but main.
       "labels.js: runArmadai outside the layer",
     ),
   );
-  // the injected session reader of sessions.js is the one bare read( that stays open
+  // the session reader is named readSession: sessions.js has no exception, a bare read( is refused there too
   assert.deepEqual(
-    violations({ "sessions.js": "export const s = (read) => read(1);" }),
+    violations({
+      "sessions.js": "export const s = (readSession) => readSession(1);",
+    }),
     [],
   );
   assert.ok(
-    violations({ "sessions.js": peek }).includes(
-      "sessions.js: member read outside the layer",
+    violations({ "sessions.js": "const x = read(1);" }).includes(
+      "sessions.js: read call outside the layer",
     ),
   );
 });

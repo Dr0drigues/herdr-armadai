@@ -235,7 +235,7 @@ export default class ModView extends View {
     return metricsFor(address, {
       configDir,
       get: async (a) => (await hc(["get", a, "--json"])).stdout,
-      read: (pid) => readTextFile(sessionFile(configDir, pid)),
+      readSession: (pid) => readTextFile(sessionFile(configDir, pid)),
       tail: async (path) => {
         const r = await exec("tail", ["-c", "4194304", path]);
         return r.code === 0 ? r.stdout : null;
