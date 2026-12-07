@@ -21,7 +21,8 @@ test("state totals add each interval to the state held at the previous tick", ()
 });
 
 test("tick is pure: the previous clock is not changed", () => {
-  const before = tick(createStateClock(), [at("a", "working")], 1000);
+  let before = tick(createStateClock(), [at("a", "working")], 1000);
+  before = tick(before, [at("a", "working")], 1500);
   const snapshot = JSON.stringify(before);
   tick(before, [at("a", "idle")], 2000);
   assert.equal(JSON.stringify(before), snapshot);
