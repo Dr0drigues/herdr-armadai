@@ -1,0 +1,17 @@
+# Node
+node_modules/
+npm-debug.log*
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Local only, never committed
+/.armadai/
+/.claude/
+graphify-out/
+.graphifyignore
+/essai*/
