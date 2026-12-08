@@ -381,7 +381,7 @@ test("entries other than plain .js, .json or .svg files are refused", () => {
 });
 
 const TRIVIAL =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="2" height="2"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><title>Ship at anchor</title><rect width="2" height="2"/></svg>';
 const file = (name) => ({ name, file: true });
 const folder = (name, children) => ({ name, dir: true, children });
 const NOT_SVG = "not a plain .svg file";
@@ -501,7 +501,9 @@ test("the rules read the .svg files of light/ and dark/ as well as the root", ()
   assert.deepEqual(out, [
     'light/a.svg: does not start with "<svg "',
     "light/a.svg: element <script> not in the list",
+    "light/a.svg: no <title> as the first child of <svg>",
     'icon.svg: does not start with "<svg "',
+    "icon.svg: no <title> as the first child of <svg>",
   ]);
 });
 
@@ -629,6 +631,10 @@ test("themed texts are allowed in labels.js, comments and images, and only as wh
     themeViolations("main.js", '// Fleet at anchor, say "Fleet"\n/* "loot" */'),
     [],
   );
+  assert.deepEqual(
+    themeViolations("light/a.svg", "<svg ><title>Ship at anchor</title></svg>"),
+    [],
+  );
   assert.deepEqual(themeViolations("light/a.svg", '<svg fill="loot"/>'), []);
   for (const src of [
     'x("Fleets");',
@@ -668,11 +674,13 @@ test("a forbidden name in an image id or in the README is named with its file", 
   assert.deepEqual(
     nameListViolations({
       "light/ship.svg": '<svg ><linearGradient id="gandalf"/></svg>',
+      "dark/ship.svg": "<svg ><title>Black Pearl at anchor</title></svg>",
       "README.md": "The Black Pearl sails.",
       "labels.js": "pirate ship anchor flag treasure jolly roger",
     }),
     [
       'light/ship.svg: forbidden name "gandalf"',
+      'dark/ship.svg: forbidden name "black pearl"',
       'README.md: forbidden name "black pearl"',
     ],
   );

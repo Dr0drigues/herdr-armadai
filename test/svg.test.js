@@ -4,7 +4,8 @@ import { MAX_SVG_BYTES, svgViolations } from "./svg-rules.js";
 
 // Test-only fixtures: trivial geometric shapes, not part of the theme.
 const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">';
-const wrap = (inner) => `${OPEN}${inner}</svg>`;
+const T = "<title>Ship at anchor</title>";
+const wrap = (inner) => `${OPEN}${T}${inner}</svg>`;
 const f = "light/t.svg";
 
 test("a plain shape passes", () => {
@@ -14,6 +15,7 @@ test("a plain shape passes", () => {
 
 test("every admitted element and attribute passes together", () => {
   const all = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10.5, 10" width="10" height="10%">
+  <title>Ship, flag up-high</title>
   <defs>
     <linearGradient id="g-1" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
       <stop offset="0" stop-color="#abc" stop-opacity="0.5"/>
@@ -37,6 +39,7 @@ test("every admitted element and attribute passes together", () => {
   assert.deepEqual(svgViolations(f, all), []);
 });
 
+const NO_TITLE = "no <title> as the first child of <svg>";
 const OUT = "has a value outside its form";
 const cases = [
   ["script", wrap("<script/>"), ["element <script> not in the list"]],
@@ -155,7 +158,7 @@ const cases = [
   ],
   [
     "other namespace",
-    '<svg xmlns="http://example.org/x"></svg>',
+    `<svg xmlns="http://example.org/x">${T}</svg>`,
     [`attribute xmlns on <svg> ${OUT}`],
   ],
   [
@@ -225,7 +228,7 @@ const cases = [
   ],
   [
     "non-breaking space in viewBox",
-    '<svg viewBox="0\u00a00 4 4"></svg>',
+    `<svg viewBox="0\u00a00 4 4">${T}</svg>`,
     [`attribute viewBox on <svg> ${OUT}`],
   ],
   [
@@ -245,10 +248,14 @@ const cases = [
   ],
   [
     "viewBox with three numbers",
-    '<svg viewBox="0 0 10"></svg>',
+    `<svg viewBox="0 0 10">${T}</svg>`,
     [`attribute viewBox on <svg> ${OUT}`],
   ],
-  ["nothing closed", "<svg ><g>", ["<g> never closed", "<svg> never closed"]],
+  [
+    "nothing closed",
+    `<svg >${T}<g>`,
+    ["<g> never closed", "<svg> never closed"],
+  ],
   [
     "unclosed g",
     wrap("<g><rect/>"),
@@ -261,11 +268,15 @@ const cases = [
   ],
   [
     "close with nothing open",
-    "<svg ></svg></svg>",
+    `<svg >${T}</svg></svg>`,
     ["</svg> with nothing open"],
   ],
-  ["two self-closed roots", "<svg /><svg />", ["<svg> after the root"]],
-  ["two roots", "<svg ></svg><svg ></svg>", ["<svg> after the root"]],
+  [
+    "two self-closed roots",
+    "<svg /><svg />",
+    ["<svg> after the root", NO_TITLE],
+  ],
+  ["two roots", `<svg >${T}</svg><svg ></svg>`, ["<svg> after the root"]],
   [
     "closing tag with attributes",
     wrap('<g></g x="1">'),
@@ -301,7 +312,7 @@ test("each refused case is refused with exactly its lines, naming the file", () 
 
 test("the size limit is 8192 bytes: 8192 passes, 8193 is refused", () => {
   const pad = (n) =>
-    `${OPEN}<rect x="0" y="0" width="1" height="1" fill="#fff"/>${" ".repeat(n)}</svg>`;
+    `${OPEN}${T}<rect x="0" y="0" width="1" height="1" fill="#fff"/>${" ".repeat(n)}</svg>`;
   const room = MAX_SVG_BYTES - Buffer.byteLength(pad(0));
   assert.deepEqual(svgViolations(f, pad(room)), []);
   assert.deepEqual(svgViolations(f, pad(room + 1)), [
@@ -319,4 +330,101 @@ test("the size is counted in bytes, not characters", () => {
 test("a markup the reader cannot read stops it and still names the file", () => {
   const [line] = svgViolations("dark/x.svg", "<svg ><<</svg>");
   assert.ok(line.startsWith("dark/x.svg: malformed tag near"), line);
+});
+
+const raw = (inner, attrs = "") =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"${attrs}>${inner}</svg>`;
+const NOT_FIRST = "<title> not the first child of <svg>";
+const BAD_FORM = "title text outside its form";
+const titleOf = (text) => raw(`<title>${text}</title>`);
+
+const titleCases = [
+  ["no title", raw("<rect/>"), [NO_TITLE]],
+  ["no child at all", raw(""), [NO_TITLE]],
+  [
+    "title after a shape",
+    raw("<rect/><title>Ship</title>"),
+    [NOT_FIRST, NO_TITLE],
+  ],
+  ["two titles", raw("<title>Ship</title><title>Ship</title>"), [NOT_FIRST]],
+  ["title in a g", raw("<g><title>Ship</title></g>"), [NOT_FIRST, NO_TITLE]],
+  [
+    "title with an attribute",
+    raw('<title lang="en">Ship</title>'),
+    ["<title> with attributes or self-closing"],
+  ],
+  [
+    "title with an id",
+    raw('<title id="t">Ship</title>'),
+    ["<title> with attributes or self-closing"],
+  ],
+  [
+    "self-closed title",
+    raw("<title/>"),
+    ["<title> with attributes or self-closing"],
+  ],
+  [
+    "element inside the title",
+    raw("<title>Ship<rect/></title>"),
+    ["<title> not closed right after its text"],
+  ],
+  ["empty title", titleOf(""), [BAD_FORM]],
+  ["leading space", titleOf(" Ship"), [BAD_FORM]],
+  ["trailing space", titleOf("Ship "), [BAD_FORM]],
+  ["doubled space", titleOf("Ship  at"), [BAD_FORM]],
+  ["machine path", titleOf("/Users/x/ship.svg"), [BAD_FORM]],
+  ["colon", titleOf("https: x"), [BAD_FORM]],
+  ["data scheme", titleOf("data:image"), [BAD_FORM]],
+  ["file name", titleOf("ship.svg"), [BAD_FORM]],
+  ["digit", titleOf("Ship 2"), [BAD_FORM]],
+  ["version", titleOf("Ship v1"), [BAD_FORM]],
+  ["apostrophe", titleOf("Ship's"), [BAD_FORM]],
+  ["parenthesis", titleOf("Ship (old)"), [BAD_FORM]],
+  ["non-ASCII", titleOf("Navire à l'ancre"), [BAD_FORM]],
+  ["49 letters", titleOf("a".repeat(49)), [BAD_FORM]],
+  ["comma without a space", titleOf("Ship,flag"), [BAD_FORM]],
+  [
+    "role on svg",
+    raw(`${T}`, ' role="img"'),
+    ["attribute role on <svg> not in the list"],
+  ],
+  [
+    "aria-label on svg",
+    raw(`${T}`, ' aria-label="Ship"'),
+    ["attribute aria-label on <svg> not in the list"],
+  ],
+  [
+    "aria-hidden on svg",
+    raw(`${T}`, ' aria-hidden="true"'),
+    ["attribute aria-hidden on <svg> not in the list"],
+  ],
+  [
+    "desc",
+    raw(`${T}<desc>Ship</desc>`),
+    ["element <desc> not in the list", "text between tags"],
+  ],
+  ["text outside the title", raw(`${T}<rect/>x`), ["text between tags"]],
+];
+
+test("each title case is refused with exactly its lines, naming the file", () => {
+  assert.equal(titleCases.length, 29);
+  for (const [label, text, lines] of titleCases)
+    assert.deepEqual(
+      svgViolations(f, text),
+      lines.map((l) => `${f}: ${l}`),
+      label,
+    );
+});
+
+test("a plain title is accepted as the first child, with room before it", () => {
+  const longest = "a".repeat(48);
+  for (const text of [
+    titleOf("Ship at anchor"),
+    raw("\n  <title>Ship at anchor</title>\n  <rect/>"),
+    titleOf("Ship, flag up-high"),
+    titleOf(longest),
+    titleOf("Ship with flag up, needs you, second frame"),
+    titleOf("A"),
+  ])
+    assert.deepEqual(svgViolations(f, text), [], text);
 });

@@ -102,6 +102,9 @@ function valueOk(el, attr, value, refs) {
 
 const TAG =
   /<(\/?)([A-Za-z][\w:.-]*)((?:[ \t\r\n]+[A-Za-z][\w:.-]*="[^"<>]*")*)[ \t\r\n]*(\/?)>/y;
+const TITLE_TEXT = /^[A-Za-z]+(?:(?:, | |-)[A-Za-z]+)*$/;
+const MAX_TITLE = 48;
+const TITLE_END = /^([^<]*)<\/title>/;
 const ATTR = /([A-Za-z][\w:.-]*)="([^"]*)"/g;
 
 /** One line per violation of the closed list, each naming the file. */
@@ -116,6 +119,8 @@ export function svgViolations(name, text) {
   const refs = [];
   const ids = new Set();
   let rootClosed = false;
+  let rootChildren = 0;
+  let titleFirst = false;
   let pos = 0;
   while (pos < text.length) {
     const rest = text.slice(pos);
@@ -155,6 +160,24 @@ export function svgViolations(name, text) {
       continue;
     }
     if (rootClosed) bad(`<${el}> after the root`);
+    const first = stack.length === 1 && rootChildren === 0;
+    if (stack.length === 1) rootChildren++;
+    if (el === "title") {
+      // The one text the reader admits: consumed here, so "text between tags" still holds everywhere else.
+      if (first) titleFirst = true;
+      else bad("<title> not the first child of <svg>");
+      if (attrs || selfClosing) bad("<title> with attributes or self-closing");
+      if (selfClosing) continue;
+      const end = TITLE_END.exec(text.slice(pos));
+      if (!end) {
+        bad("<title> not closed right after its text");
+        return out;
+      }
+      pos += end[0].length;
+      if (!TITLE_TEXT.test(end[1]) || end[1].length > MAX_TITLE)
+        bad("title text outside its form");
+      continue;
+    }
     if (!SVG_ELEMENTS.includes(el)) bad(`element <${el}> not in the list`);
     const seen = new Set();
     for (const [, attr, value] of attrs.matchAll(ATTR)) {
@@ -170,6 +193,7 @@ export function svgViolations(name, text) {
       if (stack.length === 0) rootClosed = true;
     } else stack.push(el);
   }
+  if (!titleFirst) bad("no <title> as the first child of <svg>");
   for (const el of stack.reverse()) bad(`<${el}> never closed`);
   for (const id of refs)
     if (!ids.has(id)) bad(`url(#${id}) has no matching id`);
