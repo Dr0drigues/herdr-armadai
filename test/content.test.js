@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { svgViolations } from "./svg-rules.js";
 
 const MOD = new URL("../mods/armadai/", import.meta.url).pathname;
 
@@ -91,6 +101,7 @@ export function violations(files) {
             .replace(EXEC_ARMADAI, "")
             .replace(READ_PATH, "")
         : raw;
+    if (name.endsWith(".svg")) out.push(...svgViolations(name, raw));
     for (const [re, label] of FORBIDDEN) {
       if (re.test(text)) out.push(`${name}: forbidden ${label}`);
     }
@@ -183,25 +194,60 @@ export function formViolations(files) {
   return out;
 }
 
-/** One line per entry that is not a plain .js, .json or .svg file: nothing is skipped in silence. */
+const THEME_DIRS = ["light", "dark"];
+const SVG_NAME = /^[^.].*\.svg$/;
+
+/**
+ * One line per entry that is not allowed: nothing is skipped in silence. A root entry is a plain
+ * .js, .json or .svg file, or a real `light` or `dark` folder (`dir`, false for a link) of plain
+ * .svg files (`children`); the two folders hold the same file names.
+ */
 export function entryViolations(entries) {
-  return entries
-    .filter((e) => !(e.file && /^[^.].*\.(js|json|svg)$/.test(e.name)))
-    .map((e) => `${e.name}: not a plain .js, .json or .svg file`);
+  const plain = (e, re) => e.file && re.test(e.name);
+  const out = [];
+  const names = {};
+  for (const e of entries) {
+    if (e.dir && THEME_DIRS.includes(e.name)) {
+      names[e.name] = [];
+      for (const c of e.children ?? []) {
+        if (plain(c, SVG_NAME)) names[e.name].push(c.name);
+        else out.push(`${e.name}/${c.name}: not a plain .svg file`);
+      }
+    } else if (!plain(e, /^[^.].*\.(js|json|svg)$/))
+      out.push(`${e.name}: not a plain .js, .json or .svg file`);
+  }
+  for (const dir of THEME_DIRS) {
+    const other = THEME_DIRS.find((d) => d !== dir);
+    for (const n of names[dir] ?? [])
+      if (!names[other]?.includes(n)) out.push(`${dir}/${n}: no ${other}/${n}`);
+  }
+  return out;
 }
 
-function readEntries() {
-  return readdirSync(MOD, { withFileTypes: true }).map((d) => ({
+function readEntries(root = MOD) {
+  return readdirSync(root, { withFileTypes: true }).map((d) => ({
     name: d.name,
     file: d.isFile(),
+    dir: d.isDirectory(),
+    // Only light/ and dark/ are descended into; any other folder is refused by name.
+    ...(d.isDirectory() && THEME_DIRS.includes(d.name)
+      ? { children: readEntries(join(root, d.name)) }
+      : {}),
   }));
 }
 
-function readMod() {
+function readMod(root = MOD) {
   const files = {};
-  for (const e of readEntries()) {
-    if (entryViolations([e]).length === 0)
-      files[e.name] = readFileSync(join(MOD, e.name), "utf8");
+  for (const e of readEntries(root)) {
+    if (e.dir && THEME_DIRS.includes(e.name)) {
+      for (const c of e.children)
+        if (c.file && SVG_NAME.test(c.name))
+          files[`${e.name}/${c.name}`] = readFileSync(
+            join(root, e.name, c.name),
+            "utf8",
+          );
+    } else if (entryViolations([e]).length === 0)
+      files[e.name] = readFileSync(join(root, e.name), "utf8");
   }
   return files;
 }
@@ -227,6 +273,131 @@ test("entries other than plain .js, .json or .svg files are refused", () => {
     "linked.js: not a plain .js, .json or .svg file",
     ".hidden.js: not a plain .js, .json or .svg file",
     "notes.txt: not a plain .js, .json or .svg file",
+  ]);
+});
+
+const TRIVIAL =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="2" height="2"/></svg>';
+const file = (name) => ({ name, file: true });
+const folder = (name, children) => ({ name, dir: true, children });
+const NOT_SVG = "not a plain .svg file";
+
+test("light/ and dark/ with the same plain .svg names are accepted", () => {
+  const entries = [
+    file("main.js"),
+    folder("light", [file("a.svg"), file("b.svg")]),
+    folder("dark", [file("b.svg"), file("a.svg")]),
+  ];
+  assert.deepEqual(entryViolations(entries), []);
+});
+
+test("a third folder, a link as light/, and any other root folder are refused by name", () => {
+  assert.deepEqual(
+    entryViolations([
+      folder("extra", [file("a.svg")]),
+      { name: "light", file: false, dir: false },
+      folder("dark", []),
+    ]),
+    [
+      "extra: not a plain .js, .json or .svg file",
+      "light: not a plain .js, .json or .svg file",
+    ],
+  );
+});
+
+test("inside light/ and dark/, only plain visible .svg files are accepted", () => {
+  const bad = [
+    file("x.js"),
+    file("y.png"),
+    folder("sub", []),
+    file(".hidden.svg"),
+    { name: "link.svg", file: false },
+  ];
+  for (const dir of ["light", "dark"])
+    assert.deepEqual(
+      entryViolations([folder(dir, bad)]),
+      bad.map((c) => `${dir}/${c.name}: ${NOT_SVG}`),
+      dir,
+    );
+});
+
+test("a name in light/ without its dark/ pair, or the other way, is named", () => {
+  assert.deepEqual(
+    entryViolations([
+      folder("light", [file("ship-sail-1.svg"), file("both.svg")]),
+      folder("dark", [file("both.svg"), file("flag.svg")]),
+    ]),
+    [
+      "light/ship-sail-1.svg: no dark/ship-sail-1.svg",
+      "dark/flag.svg: no light/flag.svg",
+    ],
+  );
+  assert.deepEqual(entryViolations([folder("light", [file("a.svg")])]), [
+    "light/a.svg: no dark/a.svg",
+  ]);
+});
+
+/** Builds a mod folder from `{ "light/a.svg": text }` in a throw-away folder and hands its path to `run`. */
+function withMod(files, run) {
+  const root = mkdtempSync(join(tmpdir(), "herdr-armadai-entries-"));
+  try {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(root, path, ".."), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    return run(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("the light/ and dark/ folders are read, their files under light/<f> and dark/<f>", () => {
+  withMod(
+    { "main.js": "", "light/a.svg": TRIVIAL, "dark/a.svg": `${TRIVIAL}\n` },
+    (root) => {
+      assert.deepEqual(entryViolations(readEntries(root)), []);
+      assert.deepEqual(Object.keys(readMod(root)).sort(), [
+        "dark/a.svg",
+        "light/a.svg",
+        "main.js",
+      ]);
+      assert.equal(readMod(root)["dark/a.svg"], `${TRIVIAL}\n`);
+    },
+  );
+});
+
+test("a real link as light/, a .png in dark/ and an extra folder are refused and not read", () => {
+  withMod(
+    {
+      "real/a.svg": TRIVIAL,
+      "dark/a.svg": TRIVIAL,
+      "dark/b.png": "x",
+      "extra/a.svg": TRIVIAL,
+    },
+    (root) => {
+      symlinkSync(join(root, "real"), join(root, "light"));
+      assert.deepEqual(entryViolations(readEntries(root)).sort(), [
+        "dark/a.svg: no light/a.svg",
+        "dark/b.png: not a plain .svg file",
+        "extra: not a plain .js, .json or .svg file",
+        "light: not a plain .js, .json or .svg file",
+        "real: not a plain .js, .json or .svg file",
+      ]);
+      assert.deepEqual(Object.keys(readMod(root)), ["dark/a.svg"]);
+    },
+  );
+});
+
+test("the rules read the .svg files of light/ and dark/ as well as the root", () => {
+  const out = violations({
+    "light/a.svg": "<script/>",
+    "dark/a.svg": TRIVIAL,
+    "icon.svg": "<g/>",
+  });
+  assert.deepEqual(out, [
+    'light/a.svg: does not start with "<svg "',
+    "light/a.svg: element <script> not in the list",
+    'icon.svg: does not start with "<svg "',
   ]);
 });
 
