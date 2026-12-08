@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { svgViolations } from "./svg-rules.js";
 
 const MOD = new URL("../mods/armadai/", import.meta.url).pathname;
 
@@ -78,6 +88,124 @@ function guardViolations(name, source) {
   return out;
 }
 
+/** The texts the pirate theme owns (Q12): they are written in labels.js and nowhere else. */
+export const THEMED_TEXTS = [
+  "Fleet",
+  "at anchor",
+  "under sail",
+  "flag up",
+  "needs you",
+  "in port",
+  "Chart",
+  "Cannons",
+  "fuse lit",
+  "fuse out",
+  "Hold",
+  "context",
+  "loot",
+];
+
+/** Names of other works and of the reference mod: none may appear (criterion 19, list validated as is). */
+export const FORBIDDEN_NAMES = [
+  "herdr-middle-earth",
+  "middle-earth",
+  "middle earth",
+  "joaovitorwoliveira",
+  "tolkien",
+  "hobbit",
+  "mordor",
+  "gandalf",
+  "frodo",
+  "sauron",
+  "lotr",
+  "pirates of the caribbean",
+  "jack sparrow",
+  "black pearl",
+  "davy jones",
+  "barbossa",
+  "one piece",
+  "luffy",
+  "straw hat",
+  "monkey island",
+  "guybrush",
+  "lechuck",
+  "sea of thieves",
+  "captain hook",
+  "peter pan",
+  "assassin's creed",
+  "black sails",
+];
+
+/** Comments blanked (same length). shortcut: a `//` inside a string blanks the rest of its line; fine for these files. */
+const blankComments = (source) =>
+  source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (c) =>
+    c.replace(/[^\n]/g, " "),
+  );
+
+/** String literals of a source (single, double, backtick); a `${}` with its own backtick is not followed. */
+const stringLiterals = (code) =>
+  code.match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g) ??
+  [];
+
+/** The mod's own modules: frames.js and armadai-chart.js stay pure (no clock, only mod imports). */
+const PURE_FILES = ["frames.js", "armadai-chart.js"];
+
+/** Timers (criterion 15), themed texts (criterion 20) and the purity of the two drawing modules. */
+export function themeViolations(name, raw) {
+  const out = [];
+  const code = blankComments(raw);
+  const timers = name === "main.js" ? code.replace(TIMER_FORM, "") : code;
+  for (const api of ["setInterval", "setTimeout"])
+    if (new RegExp(`\\b${api}\\b`).test(code))
+      out.push(`${name}: forbidden ${api}`);
+  // Exactly the two refresh timers at most: a third one, even of the same form, could advance a pose between refreshes.
+  const twice =
+    name === "main.js" &&
+    ["REFRESH_MS", "CLAUDE_MS"].some(
+      (k) => code.split(`cx.timer.every(${k},`).length > 2,
+    );
+  if (/\btimer\b/.test(timers) || twice)
+    out.push(
+      `${name}: timer other than cx.timer.every(REFRESH_MS, or cx.timer.every(CLAUDE_MS, in main.js`,
+    );
+  if (name.endsWith(".js")) {
+    // Images are full-color (`image()`); `svg()` tints them with one color (M4.1, B).
+    if (/\bsvg\s*\(/.test(code)) out.push(`${name}: svg() call, use image()`);
+    // No continuous animation: any `.loop` makes Herdr redraw the whole window (measured, M4.5 trial).
+    if (/\.loop\s*\(/.test(code))
+      out.push(`${name}: .loop( is forbidden, a pose changes at each refresh`);
+    for (const m of code.matchAll(/\.(spin|transition|frames)\s*\(/g))
+      out.push(`${name}: animation .${m[1]}(, no native animation`);
+  }
+  if (PURE_FILES.includes(name)) {
+    if (/\b(?:Date|performance)\b/.test(code))
+      out.push(`${name}: reads the clock`);
+    for (const m of code.matchAll(
+      /\b(?:import|export)\b[^;]*?\bfrom\s*"([^"]*)"|\bimport\s*"([^"]*)"/g,
+    )) {
+      const from = m[1] ?? m[2];
+      if (!from.startsWith("./")) out.push(`${name}: imports ${from}`);
+    }
+  }
+  if (name !== "labels.js" && !name.endsWith(".svg"))
+    for (const lit of stringLiterals(code))
+      for (const t of THEMED_TEXTS)
+        if (new RegExp(`(?<!\\w)${t}(?!\\w)`).test(lit))
+          out.push(`${name}: themed text "${t}" outside labels.js`);
+  return out;
+}
+
+/** One line per forbidden name in any file, README and CHANGELOG included, case ignored. */
+export function nameListViolations(files) {
+  return Object.entries(files).flatMap(([name, text]) =>
+    FORBIDDEN_NAMES.filter((n) => text.toLowerCase().includes(n)).map(
+      (n) => `${name}: forbidden name "${n}"`,
+    ),
+  );
+}
+
+const TIMER_FORM = /\bcx\.timer\.every\((?:REFRESH_MS|CLAUDE_MS),/g;
+
 /** @param {Record<string, string>} files name -> text. Returns one line per violation, naming the file. */
 export function violations(files) {
   const out = [];
@@ -91,6 +219,8 @@ export function violations(files) {
             .replace(EXEC_ARMADAI, "")
             .replace(READ_PATH, "")
         : raw;
+    if (name.endsWith(".svg")) out.push(...svgViolations(name, raw));
+    out.push(...themeViolations(name, raw));
     for (const [re, label] of FORBIDDEN) {
       if (re.test(text)) out.push(`${name}: forbidden ${label}`);
     }
@@ -183,31 +313,76 @@ export function formViolations(files) {
   return out;
 }
 
-/** One line per entry that is not a plain .js, .json or .svg file: nothing is skipped in silence. */
+const THEME_DIRS = ["light", "dark"];
+const SVG_NAME = /^[^.].*\.svg$/;
+
+/**
+ * One line per entry that is not allowed: nothing is skipped in silence. A root entry is a plain
+ * .js, .json or .svg file, or a real `light` or `dark` folder (`dir`, false for a link) of plain
+ * .svg files (`children`); the two folders hold the same file names.
+ */
 export function entryViolations(entries) {
-  return entries
-    .filter((e) => !(e.file && /^[^.].*\.(js|json|svg)$/.test(e.name)))
-    .map((e) => `${e.name}: not a plain .js, .json or .svg file`);
+  const plain = (e, re) => e.file && re.test(e.name);
+  const out = [];
+  const names = {};
+  for (const e of entries) {
+    if (e.dir && THEME_DIRS.includes(e.name)) {
+      names[e.name] = [];
+      for (const c of e.children ?? []) {
+        if (plain(c, SVG_NAME)) names[e.name].push(c.name);
+        else out.push(`${e.name}/${c.name}: not a plain .svg file`);
+      }
+    } else if (!plain(e, /^[^.].*\.(js|json|svg)$/))
+      out.push(`${e.name}: not a plain .js, .json or .svg file`);
+  }
+  for (const dir of THEME_DIRS) {
+    const other = THEME_DIRS.find((d) => d !== dir);
+    for (const n of names[dir] ?? [])
+      if (!names[other]?.includes(n)) out.push(`${dir}/${n}: no ${other}/${n}`);
+  }
+  return out;
 }
 
-function readEntries() {
-  return readdirSync(MOD, { withFileTypes: true }).map((d) => ({
+function readEntries(root = MOD) {
+  return readdirSync(root, { withFileTypes: true }).map((d) => ({
     name: d.name,
     file: d.isFile(),
+    dir: d.isDirectory(),
+    // Only light/ and dark/ are descended into; any other folder is refused by name.
+    ...(d.isDirectory() && THEME_DIRS.includes(d.name)
+      ? { children: readEntries(join(root, d.name)) }
+      : {}),
   }));
 }
 
-function readMod() {
+function readMod(root = MOD) {
   const files = {};
-  for (const e of readEntries()) {
-    if (entryViolations([e]).length === 0)
-      files[e.name] = readFileSync(join(MOD, e.name), "utf8");
+  for (const e of readEntries(root)) {
+    if (e.dir && THEME_DIRS.includes(e.name)) {
+      for (const c of e.children)
+        if (c.file && SVG_NAME.test(c.name))
+          files[`${e.name}/${c.name}`] = readFileSync(
+            join(root, e.name, c.name),
+            "utf8",
+          );
+    } else if (entryViolations([e]).length === 0)
+      files[e.name] = readFileSync(join(root, e.name), "utf8");
   }
   return files;
 }
 
 test("every entry of the mod folder is a plain file the checks read", () => {
   assert.deepEqual(entryViolations(readEntries()), []);
+});
+
+test("the real mod has at least one image in light/ and in dark/", () => {
+  for (const dir of THEME_DIRS)
+    assert.ok(
+      readEntries()
+        .find((e) => e.name === dir)
+        ?.children?.some((c) => c.file),
+      `${dir}/ holds no image`,
+    );
 });
 
 test("entries other than plain .js, .json or .svg files are refused", () => {
@@ -230,6 +405,160 @@ test("entries other than plain .js, .json or .svg files are refused", () => {
   ]);
 });
 
+const TRIVIAL =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><title>Ship at anchor</title><rect width="2" height="2"/></svg>';
+const file = (name) => ({ name, file: true });
+const folder = (name, children) => ({ name, dir: true, children });
+const NOT_SVG = "not a plain .svg file";
+
+test("light/ and dark/ with the same plain .svg names are accepted", () => {
+  const entries = [
+    file("main.js"),
+    folder("light", [file("a.svg"), file("b.svg")]),
+    folder("dark", [file("b.svg"), file("a.svg")]),
+  ];
+  assert.deepEqual(entryViolations(entries), []);
+});
+
+test("a third folder, a link as light/, and any other root folder are refused by name", () => {
+  assert.deepEqual(
+    entryViolations([
+      folder("extra", [file("a.svg")]),
+      { name: "light", file: false, dir: false },
+      folder("dark", []),
+    ]),
+    [
+      "extra: not a plain .js, .json or .svg file",
+      "light: not a plain .js, .json or .svg file",
+    ],
+  );
+});
+
+test("inside light/ and dark/, only plain visible .svg files are accepted", () => {
+  const bad = [
+    file("x.js"),
+    file("y.png"),
+    folder("sub", []),
+    file(".hidden.svg"),
+    { name: "link.svg", file: false },
+  ];
+  for (const dir of ["light", "dark"])
+    assert.deepEqual(
+      entryViolations([folder(dir, bad)]),
+      bad.map((c) => `${dir}/${c.name}: ${NOT_SVG}`),
+      dir,
+    );
+});
+
+test("a name in light/ without its dark/ pair, or the other way, is named", () => {
+  assert.deepEqual(
+    entryViolations([
+      folder("light", [file("ship-sail.svg"), file("both.svg")]),
+      folder("dark", [file("both.svg"), file("flag.svg")]),
+    ]),
+    [
+      "light/ship-sail.svg: no dark/ship-sail.svg",
+      "dark/flag.svg: no light/flag.svg",
+    ],
+  );
+  assert.deepEqual(entryViolations([folder("light", [file("a.svg")])]), [
+    "light/a.svg: no dark/a.svg",
+  ]);
+});
+
+/** Builds a mod folder from `{ "light/a.svg": text }` in a throw-away folder and hands its path to `run`. */
+function withMod(files, run) {
+  const root = mkdtempSync(join(tmpdir(), "herdr-armadai-entries-"));
+  try {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(root, path, ".."), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    return run(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("the light/ and dark/ folders are read, their files under light/<f> and dark/<f>", () => {
+  withMod(
+    { "main.js": "", "light/a.svg": TRIVIAL, "dark/a.svg": `${TRIVIAL}\n` },
+    (root) => {
+      assert.deepEqual(entryViolations(readEntries(root)), []);
+      assert.deepEqual(Object.keys(readMod(root)).sort(), [
+        "dark/a.svg",
+        "light/a.svg",
+        "main.js",
+      ]);
+      assert.equal(readMod(root)["dark/a.svg"], `${TRIVIAL}\n`);
+    },
+  );
+});
+
+test("a real link as light/, a .png in dark/ and an extra folder are refused and not read", () => {
+  withMod(
+    {
+      "real/a.svg": TRIVIAL,
+      "dark/a.svg": TRIVIAL,
+      "dark/b.png": "x",
+      "extra/a.svg": TRIVIAL,
+    },
+    (root) => {
+      symlinkSync(join(root, "real"), join(root, "light"));
+      assert.deepEqual(entryViolations(readEntries(root)).sort(), [
+        "dark/a.svg: no light/a.svg",
+        "dark/b.png: not a plain .svg file",
+        "extra: not a plain .js, .json or .svg file",
+        "light: not a plain .js, .json or .svg file",
+        "real: not a plain .js, .json or .svg file",
+      ]);
+      assert.deepEqual(Object.keys(readMod(root)), ["dark/a.svg"]);
+    },
+  );
+});
+
+test("the rules read the .svg files of light/ and dark/ as well as the root", () => {
+  const out = violations({
+    "light/a.svg": "<script/>",
+    "dark/a.svg": TRIVIAL,
+    "icon.svg": "<g/>",
+  });
+  assert.deepEqual(out, [
+    'light/a.svg: does not start with "<svg "',
+    "light/a.svg: element <script> not in the list",
+    "light/a.svg: no <title> as the first child of <svg>",
+    'icon.svg: does not start with "<svg "',
+    "icon.svg: no <title> as the first child of <svg>",
+  ]);
+});
+
+/** The closed list of the mod's .js files: a file added to the folder (a test double, say) turns the test red. */
+const MOD_JS = [
+  "agents.js",
+  "armadai-chart.js",
+  "armadai-contract.js",
+  "armadai-detect.js",
+  "armadai-flows.js",
+  "armadai-lines.js",
+  "armadai-name.js",
+  "frames.js",
+  "host.js",
+  "labels.js",
+  "main.js",
+  "metrics.js",
+  "sessions.js",
+  "transcript.js",
+];
+
+test("the mod folder holds exactly the known .js files", () => {
+  assert.deepEqual(
+    Object.keys(readMod())
+      .filter((n) => n.endsWith(".js"))
+      .sort(),
+    MOD_JS,
+  );
+});
+
 test("the mod folder is read and holds the core files", () => {
   const names = Object.keys(readMod());
   for (const n of [
@@ -245,6 +574,505 @@ test("the mod folder is read and holds the core files", () => {
 test("the mod folder has no violation", () => {
   assert.deepEqual(violations(readMod()), []);
   assert.deepEqual(formViolations(readMod()), []);
+});
+
+/** The validated image titles (Q19, 2026-12-08): the same in light/ and dark/. */
+export const IMAGE_TITLES = {
+  "ship-anchor.svg": "Ship at anchor",
+  "ship-sail.svg": "Ship under sail",
+  "ship-flag.svg": "Ship with flag up, needs you",
+  "ship-port.svg": "Ship in port",
+  "waves.svg": "Waves",
+  "cannon.svg": "Cannon",
+  "spark.svg": "Fuse lit",
+  "gauge.svg": "Context gauge",
+  "chest.svg": "Loot",
+  "chart.svg": "Chart",
+  "chart-mark.svg": "Mark on the chart",
+};
+
+/** One line per image of light/ and dark/ whose title is not the validated one, or whose file is not in the table. */
+export function titleViolations(files) {
+  const out = [];
+  for (const dir of THEME_DIRS)
+    for (const [name, text] of Object.entries(files)) {
+      if (!name.startsWith(`${dir}/`)) continue;
+      const base = name.slice(dir.length + 1);
+      const title = /^<svg [^>]*>\s*<title>([^<]*)<\/title>/.exec(text)?.[1];
+      if (!(base in IMAGE_TITLES))
+        out.push(`${name}: image not in the title table`);
+      else if (title !== IMAGE_TITLES[base])
+        out.push(
+          `${name}: title ${JSON.stringify(title)}, expected ${JSON.stringify(IMAGE_TITLES[base])}`,
+        );
+    }
+  for (const dir of THEME_DIRS)
+    for (const base of Object.keys(IMAGE_TITLES))
+      if (!(`${dir}/${base}` in files)) out.push(`${dir}/${base}: missing`);
+  return out;
+}
+
+test("the 11 image titles are the validated ones, the same in light/ and dark/", () => {
+  assert.equal(Object.keys(IMAGE_TITLES).length, 11);
+  assert.deepEqual(titleViolations(readMod()), []);
+});
+
+/** The 'needs you' reds (light, dark): only the flag-up ships carry them (owner decision, 2026-12-08). */
+const NEEDS_YOU_RED = ["#d93a40", "#ff5a60"];
+
+/** True when a hex colour is a strong red: hue within 15 degrees of 0 (the warmest legit colour is at 28), saturation of at least 0.5. */
+function isStrongRed(hex) {
+  // 3 and 4 digits double each digit; the alpha (the 4th or the last 2 digits) is set aside.
+  const h =
+    hex.length <= 4
+      ? [...hex.slice(0, 3)].map((c) => c + c).join("")
+      : hex.slice(0, 6);
+  const [r, g, b] = [0, 2, 4].map(
+    (i) => Number.parseInt(h.slice(i, i + 2), 16) / 255,
+  );
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0 || max !== r) return false;
+  const sat = d / (1 - Math.abs(2 * l - 1));
+  let hue = (60 * (g - b)) / d;
+  if (hue < 0) hue += 360;
+  return sat >= 0.5 && (hue <= 15 || hue >= 345);
+}
+
+/** The hanging sail of the flag-up ships: the one polygon that must be red (no ship has a pennant any more). */
+const FLAG_SAIL = 'points="16,10 32,10 30,15.5 18,19.5" fill="';
+
+/** The white rects (the bar and the dot of the "!") that lie inside the bounding box of the hanging sail. */
+function whiteOnSail(low) {
+  let n = 0;
+  for (const m of low.matchAll(
+    /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="#ffffff"\/>/g,
+  )) {
+    const [x, y, w, h] = m.slice(1).map(Number);
+    if (x >= 16 && x + w <= 32 && y >= 10 && y + h <= 19.5) n++;
+  }
+  return n;
+}
+
+/** One line per ship image that is not flag-up yet holds a strong red, or per flag-up one whose hanging sail is not red with a white "!". */
+export function redViolations(files) {
+  const out = [];
+  for (const [name, text] of Object.entries(files)) {
+    const m = /^(light|dark)\/ship-(\w+)\.svg$/.exec(name);
+    if (!m) continue;
+    const low = text.toLowerCase();
+    const red = NEEDS_YOU_RED[m[1] === "light" ? 0 : 1];
+    if (m[2] === "flag" && !low.includes(`${FLAG_SAIL}${red}"`))
+      out.push(`${name}: no red sail`);
+    if (m[2] === "flag" && whiteOnSail(low) < 2)
+      out.push(`${name}: no white "!" on the sail`);
+    const colours = [
+      ...low.matchAll(
+        /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})(?![0-9a-f])/g,
+      ),
+    ];
+    if (m[2] !== "flag" && colours.some((c) => isStrongRed(c[1])))
+      out.push(`${name}: red on a ship that does not need you`);
+  }
+  return out;
+}
+
+test("only the flag-up ships hold the 'needs you' red", () => {
+  const files = readMod();
+  assert.equal(Object.keys(files).filter((n) => /\/ship-/.test(n)).length, 8);
+  assert.deepEqual(redViolations(files), []);
+});
+
+const attr = (tag, name) => {
+  const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`));
+  return m ? m[1] : null;
+};
+const numbers = (text) => (text ?? "").match(/-?\d*\.?\d+/g)?.map(Number) ?? [];
+
+/** The top-most y of a drawn element (its geometry, not its stroke), or null when it draws nothing. */
+function topY(tag, name) {
+  const n = (a) => Number(attr(tag, a));
+  if (name === "rect") return n("y");
+  if (name === "circle") return n("cy") - n("r");
+  if (name === "ellipse") return n("cy") - n("ry");
+  if (name === "line") return Math.min(n("y1"), n("y2"));
+  if (name === "polygon" || name === "polyline")
+    return Math.min(...numbers(attr(tag, "points")).filter((_, i) => i % 2));
+  // A path with only M, L, Q, T and Z has x and y alternating; any other command: every number counts (strict).
+  const d = attr(tag, "d") ?? "";
+  const all = numbers(d);
+  return Math.min(
+    ...(/[^MLQTZ0-9.,\s-]/.test(d) ? all : all.filter((_, i) => i % 2)),
+  );
+}
+
+/** True when any drawn element, but the sky and the mast, has a point at the top of the image (y <= 4): that is where a pennant flew. */
+function hasPennant(text) {
+  for (const m of text.matchAll(
+    /<(rect|polygon|polyline|path|circle|ellipse|line)\b[^>]*>/g,
+  )) {
+    const [tag, name] = m;
+    const sky =
+      name === "rect" &&
+      attr(tag, "x") === "0" &&
+      attr(tag, "y") === "0" &&
+      attr(tag, "width") === "48" &&
+      attr(tag, "height") === "32";
+    const w = Number(attr(tag, "width"));
+    const mast =
+      name === "rect" &&
+      w <= 3 &&
+      Number(attr(tag, "height")) >= 12 &&
+      Math.abs(Number(attr(tag, "x")) + w / 2 - 24) <= 2;
+    if (!sky && !mast && topY(tag, name) <= 4) return true;
+  }
+  return false;
+}
+
+test("no ship image has a pennant: nothing but the sky and the mast reaches the top", () => {
+  const ships = Object.entries(readMod()).filter(([n]) => /\/ship-/.test(n));
+  assert.equal(ships.length, 8);
+  for (const [name, text] of ships)
+    assert.ok(!hasPennant(text), `${name}: pennant`);
+  for (const pts of [
+    "24,1 30,2 24,4",
+    "25,3 31,4.5,25,6",
+    "16.6,9 21,10.5 16.6,4",
+  ])
+    assert.ok(hasPennant(`<polygon points="${pts}" fill="#f00"/>`), pts);
+  for (const el of [
+    '<path d="M24 1 L30 2.5 L24 4Z" fill="#f00"/>',
+    '<path d="M24 4 Q28 2 30 4" fill="none" stroke="#f00"/>',
+    '<rect x="24" y="1" width="6" height="3" fill="#f00"/>',
+    '<rect x="30" y="4" width="2" height="17" fill="#f00"/>',
+    '<circle cx="30" cy="3" r="1.5" fill="#f00"/>',
+    '<line x1="24" y1="2" x2="30" y2="3" stroke="#f00"/>',
+  ])
+    assert.ok(hasPennant(el), el);
+  for (const el of [
+    '<polygon points="8,20 40,20 36,27 12,27"/>',
+    '<rect x="0" y="0" width="48" height="32" fill="#eaf3f9"/>',
+    '<rect x="23" y="3" width="2" height="18" fill="#6a4220"/>',
+    '<path d="M12 7 L36 7 Q38.5 12.5 35 18Z"/>',
+  ])
+    assert.ok(!hasPennant(el), el);
+});
+
+test("a red on a non-flag ship, or a flag-up ship without its red sail or its exclamation mark, is refused with its file", () => {
+  const bangs = [
+    '<rect x="23.3" y="10.9" width="1.4" height="3.9" fill="#ffffff"/>',
+    '<rect x="23.3" y="15.9" width="1.4" height="1.1" fill="#ffffff"/>',
+  ];
+  const sail = (red, bang) =>
+    `<polygon ${FLAG_SAIL}${red}"/>${bangs.slice(0, bang).join("")}`;
+  assert.deepEqual(
+    redViolations({
+      "light/ship-anchor.svg": '<polygon fill="#d93a40"/>',
+      "dark/ship-flag.svg": '<polygon fill="#f5b83d"/>',
+      "light/ship-flag.svg": sail("#d93a40", 1),
+      "dark/ship-sail.svg": '<circle fill="#FF5A60"/>',
+      "light/ship-port.svg": '<polygon fill="#d93a41"/>',
+      "dark/ship-port.svg": '<polygon fill="#d34"/>',
+      "light/ship-sail.svg": '<polygon fill="#8b5a2bff"/>',
+      "dark/ship-anchor.svg": '<polygon fill="#d93a40ff"/>',
+    }),
+    [
+      "light/ship-anchor.svg: red on a ship that does not need you",
+      "dark/ship-flag.svg: no red sail",
+      'dark/ship-flag.svg: no white "!" on the sail',
+      'light/ship-flag.svg: no white "!" on the sail',
+      "dark/ship-sail.svg: red on a ship that does not need you",
+      "light/ship-port.svg: red on a ship that does not need you",
+      "dark/ship-port.svg: red on a ship that does not need you",
+      "dark/ship-anchor.svg: red on a ship that does not need you",
+    ],
+  );
+  assert.deepEqual(
+    redViolations({
+      "light/ship-flag.svg": sail("#d93a40", 2),
+      "dark/ship-flag.svg": sail("#ff5a60", 2),
+      "light/ship-port.svg": '<polygon fill="#8b5a2b"/>',
+      "dark/ship-anchor.svg": '<polygon fill="#d34f"/>',
+    }),
+    ["dark/ship-anchor.svg: red on a ship that does not need you"],
+  );
+});
+
+test("a flag-up ship with the red anywhere but on the hanging sail has no red sail", () => {
+  const hull = (red) =>
+    `<polygon points="8,20 40,20 36,27 12,27" fill="${red}"/><rect x="23.3" y="10.9" width="1.4" height="3.9" fill="#ffffff"/><rect x="23.3" y="15.9" width="1.4" height="1.1" fill="#ffffff"/>`;
+  assert.deepEqual(
+    redViolations({
+      "light/ship-flag.svg": hull("#d93a40"),
+      "dark/ship-flag.svg": hull("#ff5a60"),
+    }),
+    ["light/ship-flag.svg: no red sail", "dark/ship-flag.svg: no red sail"],
+  );
+});
+
+test("a flag-up ship whose white marks are not on the sail has no exclamation mark", () => {
+  const off = (x, y) =>
+    `<rect x="${x}" y="${y}" width="1.4" height="1.1" fill="#ffffff"/>`;
+  assert.deepEqual(
+    redViolations({
+      "light/ship-flag.svg": `<polygon ${FLAG_SAIL}#d93a40"/>${off(23.3, 22)}${off(23.3, 24)}`,
+    }),
+    ['light/ship-flag.svg: no white "!" on the sail'],
+  );
+});
+
+test("an unvalidated, missing or differing image title is refused with its file", () => {
+  const img = (t) => `<svg xmlns="x"><title>${t}</title></svg>`;
+  const files = (light, dark) => ({
+    "light/waves.svg": img(light),
+    "dark/waves.svg": img(dark),
+  });
+  const others = Object.keys(IMAGE_TITLES).filter((n) => n !== "waves.svg");
+  const full = (extra) =>
+    Object.fromEntries([
+      ...others.flatMap((n) => [
+        [`light/${n}`, img(IMAGE_TITLES[n])],
+        [`dark/${n}`, img(IMAGE_TITLES[n])],
+      ]),
+      ...Object.entries(extra),
+    ]);
+  assert.deepEqual(titleViolations(full(files("Waves", "Waves"))), []);
+  assert.deepEqual(titleViolations(full(files("Sea", "Sea"))), [
+    'light/waves.svg: title "Sea", expected "Waves"',
+    'dark/waves.svg: title "Sea", expected "Waves"',
+  ]);
+  assert.deepEqual(titleViolations(full(files("Waves", "Sea"))), [
+    'dark/waves.svg: title "Sea", expected "Waves"',
+  ]);
+  assert.deepEqual(titleViolations(full({ "light/waves.svg": img("Waves") })), [
+    "dark/waves.svg: missing",
+  ]);
+  assert.deepEqual(
+    titleViolations(
+      full({ ...files("Waves", "Waves"), "light/new.svg": img("Waves") }),
+    ),
+    ["light/new.svg: image not in the title table"],
+  );
+});
+
+const TIMER_LINE =
+  "cx.timer.every(REFRESH_MS, or cx.timer.every(CLAUDE_MS, in main.js";
+const timerMsg = (name) => `${name}: timer other than ${TIMER_LINE}`;
+
+test("main.js keeps its two refresh timers; comments about timers are not code", () => {
+  const src = [
+    "// a timer of 90 ms would setInterval, never setTimeout",
+    "cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));",
+    "if (x) cx.timer.every(CLAUDE_MS, (cx) => this.refreshClaude(cx));",
+    "const now = Date.now();",
+  ].join("\n");
+  assert.deepEqual(themeViolations("main.js", src), []);
+});
+
+test("a second timer of an allowed form is refused: main.js holds at most one of each", () => {
+  const one = "cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));";
+  const two = "cx.timer.every(CLAUDE_MS, (cx) => this.refreshClaude(cx));";
+  assert.deepEqual(themeViolations("main.js", `${one}\n${two}`), []);
+  for (const src of [
+    `${one}\n${two}\ncx.timer.every(REFRESH_MS, () => { this.ticks += 1; });`,
+    `${one}\n${two}\ncx.timer.every(CLAUDE_MS, f);`,
+  ])
+    assert.deepEqual(themeViolations("main.js", src), [timerMsg("main.js")]);
+});
+
+test("a timer other than the two refresh forms is refused, in main.js and everywhere else", () => {
+  const forms = [
+    "cx.timer.every(90, (cx) => cx.notify());",
+    "cx.timer.after(REFRESH_MS, f);",
+    "cx.timer.every(REFRESH_MS * 2, f);",
+    "const { timer } = cx;",
+  ];
+  for (const f of forms)
+    assert.deepEqual(themeViolations("main.js", f), [timerMsg("main.js")], f);
+  for (const file of ["frames.js", "armadai-chart.js", "labels.js"])
+    assert.deepEqual(
+      themeViolations(file, "cx.timer.every(90, (cx) => cx.notify());"),
+      [timerMsg(file)],
+      file,
+    );
+  // The two allowed forms are allowed in main.js only.
+  assert.deepEqual(
+    themeViolations("metrics.js", "cx.timer.every(REFRESH_MS, f);"),
+    [timerMsg("metrics.js")],
+  );
+});
+
+test("setInterval and setTimeout are refused in every file", () => {
+  for (const file of ["main.js", "frames.js", "metrics.js"]) {
+    assert.deepEqual(themeViolations(file, "setInterval(f, 5);"), [
+      `${file}: forbidden setInterval`,
+    ]);
+    assert.deepEqual(themeViolations(file, "setTimeout(f, 5);"), [
+      `${file}: forbidden setTimeout`,
+    ]);
+  }
+});
+
+test("frames.js and armadai-chart.js read no clock and import only from the mod", () => {
+  for (const file of PURE_FILES) {
+    assert.deepEqual(themeViolations(file, "const t = Date.now();"), [
+      `${file}: reads the clock`,
+    ]);
+    assert.deepEqual(themeViolations(file, "const t = performance.now();"), [
+      `${file}: reads the clock`,
+    ]);
+    for (const [src, from] of [
+      ['import { x } from "node:fs";', "node:fs"],
+      ['import x from "herdr";', "herdr"],
+      ['import "gpui-kit";', "gpui-kit"],
+      ['import {\n  a,\n  b,\n} from "../x.js";', "../x.js"],
+      ['export { a } from "node:path";', "node:path"],
+    ])
+      assert.deepEqual(
+        themeViolations(file, src),
+        [`${file}: imports ${from}`],
+        src,
+      );
+    assert.deepEqual(
+      themeViolations(file, 'import { a } from "./labels.js";\n// Date.now()'),
+      [],
+    );
+  }
+  // main.js reads the clock (the real one does), so the rule is not for it.
+  assert.deepEqual(themeViolations("main.js", "const n = Date.now();"), []);
+});
+
+test("each themed text, as a literal, is refused outside labels.js", () => {
+  assert.equal(THEMED_TEXTS.length, 13);
+  for (const t of THEMED_TEXTS)
+    for (const src of [
+      `x("${t}");`,
+      `x('${t}');`,
+      `x(\`a \${b} ${t}\`);`,
+      `const k = "${t} and more";`,
+    ])
+      assert.deepEqual(
+        themeViolations("main.js", src),
+        [`main.js: themed text "${t}" outside labels.js`],
+        src,
+      );
+});
+
+test("svg() is refused in a mod script, image() is not", () => {
+  assert.deepEqual(themeViolations("main.js", 'svg("mods/a/b.svg");'), [
+    "main.js: svg() call, use image()",
+  ]);
+  assert.deepEqual(themeViolations("main.js", 'x.svg ("a")'), [
+    "main.js: svg() call, use image()",
+  ]);
+  assert.deepEqual(themeViolations("main.js", 'image("mods/a/b.svg");'), []);
+  assert.deepEqual(themeViolations("main.js", "// svg(x) is tinted"), []);
+});
+
+test(".loop is refused in any form, in main.js and in the other modules", () => {
+  const msg = (n) =>
+    `${n}: .loop( is forbidden, a pose changes at each refresh`;
+  for (const bad of [
+    'el.loop("top", { from: 0, to: 2, period: 2400 });',
+    'el.loop("top", POLICY);',
+    'el\n  .loop ("top", p);',
+  ]) {
+    assert.deepEqual(themeViolations("main.js", bad), [msg("main.js")], bad);
+    assert.deepEqual(themeViolations("agents.js", bad), [msg("agents.js")]);
+  }
+  assert.deepEqual(themeViolations("main.js", "// el.loop(x) is gone"), []);
+  assert.deepEqual(themeViolations("main.js", "loops(); x.looped"), []);
+});
+
+test("no native animation: .spin(, .transition( and .frames( are refused", () => {
+  for (const m of ["spin", "transition", "frames"])
+    assert.deepEqual(themeViolations("main.js", `el.${m}(300);`), [
+      `main.js: animation .${m}(, no native animation`,
+    ]);
+  assert.deepEqual(themeViolations("main.js", "// el.spin(300)"), []);
+  assert.deepEqual(themeViolations("main.js", "frames(2); x.framesCount"), []);
+});
+
+test("a themed text is refused in a .json file too", () => {
+  assert.deepEqual(themeViolations("mod.json", '{ "title": "Fleet" }'), [
+    'mod.json: themed text "Fleet" outside labels.js',
+  ]);
+});
+
+test("themed texts are allowed in labels.js, comments and images, and only as whole words", () => {
+  assert.deepEqual(
+    themeViolations("labels.js", 'export const A = "Fleet";'),
+    [],
+  );
+  assert.deepEqual(
+    themeViolations("main.js", '// Fleet at anchor, say "Fleet"\n/* "loot" */'),
+    [],
+  );
+  assert.deepEqual(
+    themeViolations("light/a.svg", "<svg ><title>Ship at anchor</title></svg>"),
+    [],
+  );
+  assert.deepEqual(themeViolations("light/a.svg", '<svg fill="loot"/>'), []);
+  for (const src of [
+    'x("Fleets");',
+    'x("hold");',
+    'x("Holder");',
+    'x("contextual");',
+  ])
+    assert.deepEqual(themeViolations("main.js", src), [], src);
+});
+
+test("the pure modules and the timers are checked by the folder rules", () => {
+  const out = violations({
+    "frames.js": "const a = setInterval(f, 1);\nDate.now();",
+  });
+  assert.deepEqual(out, [
+    "frames.js: forbidden setInterval",
+    "frames.js: reads the clock",
+  ]);
+});
+
+test("every forbidden name is refused in a README, whatever its case, naming the file", () => {
+  assert.equal(FORBIDDEN_NAMES.length, 27);
+  for (const n of FORBIDDEN_NAMES)
+    for (const text of [
+      n,
+      n.toUpperCase(),
+      `a ${n[0].toUpperCase()}${n.slice(1)} b`,
+    ]) {
+      const own = nameListViolations({ "README.md": text }).filter((l) =>
+        l.endsWith(`"${n}"`),
+      );
+      assert.deepEqual(own, [`README.md: forbidden name "${n}"`], text);
+    }
+});
+
+test("a forbidden name in an image id or in the README is named with its file", () => {
+  assert.deepEqual(
+    nameListViolations({
+      "light/ship.svg": '<svg ><linearGradient id="gandalf"/></svg>',
+      "dark/ship.svg": "<svg ><title>Black Pearl at anchor</title></svg>",
+      "README.md": "The Black Pearl sails.",
+      "labels.js": "pirate ship anchor flag treasure jolly roger",
+    }),
+    [
+      'light/ship.svg: forbidden name "gandalf"',
+      'dark/ship.svg: forbidden name "black pearl"',
+      'README.md: forbidden name "black pearl"',
+    ],
+  );
+});
+
+test("the mod folder, README and CHANGELOG hold no forbidden name", () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  const files = {
+    ...readMod(),
+    "README.md": read("README.md"),
+    "CHANGELOG.md": read("CHANGELOG.md"),
+  };
+  assert.deepEqual(nameListViolations(files), []);
 });
 
 const cases = [
@@ -523,7 +1351,7 @@ export function nameViolations(files) {
     .replace(EXEC_ARMADAI, "")
     .replace(READ_PATH, "")
     .replace(
-      /import \{(?:(?!armadai)[^}])*\} from "\.\/armadai-(?:detect|flows|lines)\.js";?/gi,
+      /import \{(?:(?!armadai)[^}])*\} from "\.\/armadai-(?:detect|flows|lines|chart)\.js";?/gi,
       "",
     );
   if (/armadai/i.test(rest))
@@ -561,6 +1389,14 @@ test("nameViolations refuses a name written in main.js and a missing constant", 
       nameViolations({ "armadai-name.js": name, "main.js": `${imp}${bad}` }),
       ["main.js: names armadai outside the MOD_NAME import"],
     );
+  // The imports of the layer modules (the chart images included) are not a second place for the name.
+  const layer = ["detect", "flows", "lines", "chart"]
+    .map((m) => `import { x } from "./armadai-${m}.js";\n`)
+    .join("");
+  assert.deepEqual(
+    nameViolations({ "armadai-name.js": name, "main.js": imp + layer }),
+    [],
+  );
   assert.deepEqual(nameViolations({ "main.js": imp }), [
     'armadai-name.js: must define MOD_NAME = "armadai" on one line',
   ]);

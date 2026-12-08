@@ -6,6 +6,24 @@ function cwdByPane(panes) {
 }
 
 /**
+ * The row's name, as Herdr's own sidebar shows it: the pane name, else the tab name (prefixed by its space name). `title` is the
+ * terminal's own title, which is its id for a plain terminal (measured in the M4.4 trial), so it only
+ * comes after the tab name; a tab named after its program (`Claude Code`) tells nothing, the title then does.
+ */
+function rowName(a) {
+  const tab = a.tab_name && a.tab_name !== a.program?.name ? a.tab_name : null;
+  const title = a.title && a.title !== a.address ? a.title : null;
+  if (a.pane_name) return a.pane_name;
+  if (tab) return spaced(a, tab);
+  return title || (a.tab_name ? spaced(a, a.tab_name) : a.address);
+}
+
+/** A name that comes from the tab reads `<space> / <tab>`: a tab alone ("1") tells nothing. */
+function spaced(a, tabName) {
+  return a.space_name ? `${a.space_name} / ${tabName}` : tabName;
+}
+
+/**
  * @param {{agents: object[], terminals: object[], panes: object[], now: number}} input
  * @returns {{agents: object[], commands: object[]}}
  */
@@ -15,7 +33,7 @@ export function snapshot({ agents, terminals, panes, now }) {
   const labelsOf = new Map(terminals.map((t) => [t.address, t.labels ?? {}]));
   const rows = agents.map((a) => ({
     address: a.address,
-    name: a.pane_name || a.title || a.address,
+    name: rowName(a),
     status: a.status,
     since: a.since ?? null,
     inStateMs: a.since == null ? null : now - a.since,

@@ -1,8 +1,8 @@
-// Views of the mod: Agents, Long commands, Metrics, Flows, and the title bar of the live-screen window.
+// Views of the mod: Fleet, Cannons, Hold, Chart, and the title bar of the live-screen window.
 // The same View renders both: a window's title bar and lines block get props { role, terminal }.
 
 import { h_flex, v_flex } from "gpui-base";
-import { div, View } from "gpui-kit";
+import { div, image, View } from "gpui-kit";
 import {
   claudeAgents,
   isClaude,
@@ -10,6 +10,7 @@ import {
   readTargets,
   snapshot,
 } from "./agents.js";
+import { chartFrames } from "./armadai-chart.js";
 import {
   agentBadge,
   commandJob,
@@ -18,6 +19,7 @@ import {
 } from "./armadai-flows.js";
 import { flowLines } from "./armadai-lines.js";
 import { MOD_NAME } from "./armadai-name.js";
+import { asset, fuseFrames, ICONS, shipImage, shipMotion } from "./frames.js";
 import {
   agents,
   checking,
@@ -29,6 +31,7 @@ import {
   panes,
   props,
   readTextFile,
+  settings,
   terminals,
   theme,
   watchFolder,
@@ -41,8 +44,10 @@ import {
   commandName,
   commandState,
   formatDuration,
+  NEEDS_YOU,
   SECTIONS,
   stateTimes,
+  stateWord,
   TRANSCRIPT_LIMIT,
   windowTitle,
 } from "./labels.js";
@@ -52,10 +57,36 @@ import { metricsFor, sessionFile } from "./sessions.js";
 const REFRESH_MS = 3000;
 // Each pass tails 4 MiB per Claude Code agent: slower than the 3 s lists, and totals need no more.
 const CLAUDE_MS = 10000;
+// A watch event this soon after a layer cycle ended is taken for that cycle's own write (or is read by
+// the next 3 s cycle anyway): it does not start another cycle, so a folder the cycle changes cannot keep it running.
+const WATCH_QUIET_MS = 1000;
 const SCREEN_LINES = "40";
 // shortcut: at most 8 commands are read per cycle, raise it if someone runs more at once.
 const MAX_READS = 8;
 const LINES_PX = 120;
+// Sizes in px. A ship is 3:2 like its viewBox (48x32) and the other images 1:1 (32x32): any other
+// ratio would be shrunk with empty bands. The ship box keeps BOB_PX more than the image so that the
+// pose is not clipped and pushes no neighbour.
+const SHIP_W = 36;
+const SHIP_H = 24;
+const BOB_PX = 2;
+const CHART_PX = 20;
+const CANNON_PX = 24;
+const SPARK_PX = 12;
+const ICON_PX = 14;
+// The waves of a working ship are a strip under its hull, inside its own box. A 2x tile (64 px)
+// is shifted by SLIDE_PX at each other refresh; it covers the 36 px strip at both ends only while
+// SLIDE_PX <= 64 - 36 = 28 (a wavelength is 32 px, so 16 is half of one). The strip starts at the
+// hull's lower edge at rest; at full pitch (BOB_PX) the hull overlaps its top by about 1.25 px.
+const WAVES_STRIP_TOP = 21;
+const WAVES_STRIP_H = 5;
+const WAVES_TILE_PX = 64;
+const WAVES_TILE_TOP = -45;
+const SLIDE_PX = 16;
+
+/** A full-color image of the mod, at the size of its viewBox ratio. */
+const picture = (file, w, h) =>
+  image(`mods/${MOD_NAME}/${file}`).w(w).h(h).flex_none();
 
 function live() {
   return snapshot({
@@ -74,6 +105,8 @@ export default class ModView extends View {
     this.claude = {};
     this.reading = false;
     this.clock = createStateClock();
+    // The only motion: a counter of the 3 s refreshes, whose parity is the pose of the ships and of the spark.
+    this.ticks = 0;
     // The layer's state: the project root of each cwd (read again when the view opens), the one binary
     // check, the last cycle, the pending watches and whether a cycle is running.
     this.roots = new Map();
@@ -81,6 +114,7 @@ export default class ModView extends View {
     this.layer = { byAgent: new Map(), flows: new Map() };
     this.watches = new Map();
     this.layerBusy = false;
+    this.layerEnd = 0;
     if (props()?.role === "titlebar" || checking()) return;
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
     if (props()?.role === "lines") this.refresh(cx);
@@ -117,6 +151,7 @@ export default class ModView extends View {
           if (window()?.visible !== false) this.syncWatches(cx);
         } finally {
           this.layerBusy = false;
+          this.layerEnd = Date.now();
         }
         cx.notify();
       });
@@ -157,7 +192,7 @@ export default class ModView extends View {
       }
       if (this.watches.get(root) !== w) return; // cancelled
       this.armWatch(root, cx);
-      this.refreshLayer(cx);
+      if (Date.now() - this.layerEnd >= WATCH_QUIET_MS) this.refreshLayer(cx);
     });
   }
 
@@ -205,6 +240,7 @@ export default class ModView extends View {
       this.roots.clear(); // the next cycle after the window shows again reads the projects afresh
       return;
     }
+    this.ticks += 1;
     if (props()?.role !== "lines") this.refreshLayer(cx);
     const targets = readTargets({
       role: props()?.role,
@@ -286,41 +322,132 @@ export default class ModView extends View {
       .child(text);
   }
 
+  /** The Chart heading, with the chart before it. */
+  chartHeading(t, dark) {
+    return h_flex()
+      .gap(6)
+      .items_center()
+      .child(picture(chartFrames(dark).chart, CHART_PX, CHART_PX))
+      .child(this.heading(t, SECTIONS.flows));
+  }
+
   muted(t, text) {
     return div().truncate().text_color(t.dim).child(text);
   }
 
-  agentRow(t, a) {
+  /** The waves under a working ship's hull: a clipped strip of the box, the tile slides inside it. */
+  waves(dark, shifted) {
+    return div()
+      .absolute()
+      .top(WAVES_STRIP_TOP)
+      .left(0)
+      .w(SHIP_W)
+      .h(WAVES_STRIP_H)
+      .overflow_hidden()
+      .child(
+        picture(asset(ICONS.waves, dark), WAVES_TILE_PX, WAVES_TILE_PX)
+          .absolute()
+          .top(WAVES_TILE_TOP)
+          .left(shifted ? -SLIDE_PX : 0),
+      );
+  }
+
+  /** The ship of an agent in a fixed-size relative box; the image, the pitch and the waves live inside it. */
+  shipBox(status, dark, odd) {
+    const box = div()
+      .relative()
+      .flex_none()
+      .w(SHIP_W)
+      .h(SHIP_H + BOB_PX);
+    const image = shipImage(status, dark);
+    if (image === null) return box;
+    const motion = shipMotion(status);
+    return box
+      .child(
+        div()
+          .absolute()
+          .top(0)
+          .left(0)
+          .w(SHIP_W)
+          .h(SHIP_H)
+          .child(
+            picture(image, SHIP_W, SHIP_H)
+              .absolute()
+              .top(motion.includes("bob") && odd ? BOB_PX : 0)
+              .left(0),
+          ),
+      )
+      .when(motion.includes("waves"), (el) => el.child(this.waves(dark, odd)));
+  }
+
+  agentRow(t, a, dark, odd) {
     const flowStep = agentBadge(a, this.layer.byAgent);
-    return h_flex()
+    return v_flex()
       .id(`agent-${a.address}`)
-      .gap(8)
       .py(2)
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click(() => this.open(a.address))
-      .child(div().flex_1().truncate().text_color(t.foreground).child(a.name))
-      .when(flowStep !== null, (el) =>
-        el.child(div().flex_none().text_color(t.dim).child(flowStep)),
-      )
       .child(
-        div()
-          .flex_none()
-          .text_color(t[a.status] ?? t.dim)
-          .child(a.status),
+        h_flex()
+          .gap(8)
+          .items_center()
+          .child(this.shipBox(a.status, dark, odd))
+          .child(
+            div().flex_1().truncate().text_color(t.foreground).child(a.name),
+          )
+          .when(flowStep !== null, (el) =>
+            el.child(div().flex_none().text_color(t.dim).child(flowStep)),
+          )
+          .child(
+            div()
+              .flex_none()
+              .text_color(t[a.status] ?? t.dim)
+              .child(stateWord(a.status)),
+          )
+          .child(
+            div()
+              .flex_none()
+              .text_color(t.dim)
+              .child(formatDuration(a.inStateMs)),
+          )
+          .child(
+            div()
+              .flex_none()
+              .text_color(t.dim)
+              .child(a.programName ?? ABSENT),
+          ),
       )
-      .child(
-        div().flex_none().text_color(t.dim).child(formatDuration(a.inStateMs)),
-      )
-      .child(
-        div()
-          .flex_none()
-          .text_color(t.dim)
-          .child(a.programName ?? ABSENT),
+      .when(a.status === "blocked", (el) =>
+        el.child(
+          div()
+            .pl(SHIP_W + 8)
+            .text_color(t.blocked)
+            .child(NEEDS_YOU),
+        ),
       );
   }
 
-  commandRow(t, c, now) {
+  /** The cannon of a command in a fixed-size relative box, with its spark while the command runs. */
+  cannonBox(running, dark, odd) {
+    const { cannon, spark } = fuseFrames(running && odd, dark);
+    return div()
+      .relative()
+      .flex_none()
+      .w(CANNON_PX)
+      .h(CANNON_PX)
+      .child(picture(cannon, CANNON_PX, CANNON_PX).absolute().top(0).left(0))
+      .when(spark !== null, (el) =>
+        el.child(
+          picture(spark, SPARK_PX, SPARK_PX)
+            .absolute()
+            .top(1)
+            .left(CANNON_PX - SPARK_PX),
+        ),
+      );
+  }
+
+  commandRow(t, c, now, dark, odd) {
     if (!this.firstSeen.has(c.address)) this.firstSeen.set(c.address, now);
     if (!c.running && !this.firstFinished.has(c.address))
       this.firstFinished.set(c.address, now);
@@ -340,6 +467,8 @@ export default class ModView extends View {
       .child(
         h_flex()
           .gap(8)
+          .items_center()
+          .child(this.cannonBox(c.running, dark, odd))
           .child(
             div()
               .flex_1()
@@ -365,7 +494,7 @@ export default class ModView extends View {
       );
   }
 
-  metricRow(t, a, totals) {
+  metricRow(t, a, totals, dark) {
     const row = h_flex()
       .gap(8)
       .py(2)
@@ -374,29 +503,47 @@ export default class ModView extends View {
         div().flex_1().truncate().text_color(t.dim).child(stateTimes(totals)),
       );
     if (!isClaude(a)) return row;
+    const recognised = this.claude[a.address]?.recognised === true;
     return v_flex()
       .child(row)
       .children(
-        claudeLines(this.claude[a.address]).map((line) =>
-          div().truncate().text_size(11).text_color(t.dim).child(line),
-        ),
+        claudeLines(this.claude[a.address]).map((line, i) => {
+          const text = div().truncate().text_size(11).text_color(t.dim);
+          if (i > 0 || !recognised) return text.child(line);
+          // The ring of the context and the loot sit before the first line, which names both.
+          return h_flex()
+            .gap(4)
+            .items_center()
+            .child(picture(asset(ICONS.gauge, dark), ICON_PX, ICON_PX))
+            .child(picture(asset(ICONS.chest, dark), ICON_PX, ICON_PX))
+            .child(text.flex_1().child(line));
+        }),
       );
   }
 
-  /** The Flows section: per project root, the runs, steps and loops of its last status. */
-  flowRows(t) {
+  /** The Chart section: per project root, the runs, steps and loops of its last status; a ✕ marks the current step. */
+  flowRows(t, dark) {
+    const { mark } = chartFrames(dark);
     return [...this.layer.flows].flatMap(([root, result]) => {
       const lines = flowLines(result);
       return [
         this.muted(t, root),
         ...(lines.length
-          ? lines.map((l) =>
-              div()
+          ? lines.map((l) => {
+              // `●` is the sign of the running step (contract/flow-status.example.json): the mark takes its place.
+              const current = l.sub && l.text.startsWith("● ");
+              const text = div()
                 .truncate()
-                .pl(l.sub ? 12 : 0)
                 .text_color(l.sub ? t.dim : t.foreground)
-                .child(l.text),
-            )
+                .child(current ? l.text.slice(2) : l.text);
+              if (!current) return text.pl(l.sub ? 12 : 0);
+              return h_flex()
+                .gap(4)
+                .items_center()
+                .pl(12)
+                .child(picture(mark, ICON_PX, ICON_PX))
+                .child(text.flex_1());
+            })
           : [this.muted(t, ABSENT)]),
       ];
     });
@@ -408,7 +555,11 @@ export default class ModView extends View {
     const agent = rows.find((a) => a.address === terminal);
     const command = commands.find((c) => c.address === terminal);
     const name = agent?.name ?? (command ? commandName(command) : terminal);
-    const state = agent?.status ?? (command ? commandState(command) : ABSENT);
+    const state = agent
+      ? stateWord(agent.status)
+      : command
+        ? commandState(command)
+        : ABSENT;
     return h_flex()
       .size_full()
       .px(12)
@@ -467,10 +618,12 @@ export default class ModView extends View {
     if (props()?.role === "titlebar") return this.titlebar(t);
     if (props()?.role === "lines") return this.lines(t);
     const now = Date.now();
+    const dark = settings()?.dark === true;
     const { agents: rows, commands } = live();
     // Ticking here, not on a timer: render runs on every change of Herdr's live data, so a state
     // change is seen when it happens, and a hidden window leaves no gap to attribute.
     this.clock = tick(this.clock, rows, now);
+    const odd = this.ticks % 2 === 1;
     const none = (text) => this.muted(t, text);
     return v_flex()
       .id("root")
@@ -482,25 +635,29 @@ export default class ModView extends View {
       .overflow_y_scrollbar()
       .child(this.heading(t, SECTIONS.agents))
       .children(
-        rows.length ? rows.map((a) => this.agentRow(t, a)) : [none(ABSENT)],
+        rows.length
+          ? rows.map((a) => this.agentRow(t, a, dark, odd))
+          : [none(ABSENT)],
       )
       .child(this.heading(t, SECTIONS.commands))
       .children(
         commands.length
-          ? commands.map((c) => this.commandRow(t, c, now))
+          ? commands.map((c) => this.commandRow(t, c, now, dark, odd))
           : [none(ABSENT)],
       )
       .child(this.heading(t, SECTIONS.metrics))
       .children(
         rows.length
-          ? rows.map((a) => this.metricRow(t, a, this.clock.totals[a.address]))
+          ? rows.map((a) =>
+              this.metricRow(t, a, this.clock.totals[a.address], dark),
+            )
           : [none(ABSENT)],
       )
       .when(claudeAgents(rows).length > 0, (el) =>
         el.child(div().text_size(11).text_color(t.dim).child(TRANSCRIPT_LIMIT)),
       )
       .when(this.layer.flows.size > 0, (el) =>
-        el.child(this.heading(t, SECTIONS.flows)).children(this.flowRows(t)),
+        el.child(this.chartHeading(t, dark)).children(this.flowRows(t, dark)),
       );
   }
 }

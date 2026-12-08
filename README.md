@@ -25,11 +25,17 @@ It writes no file, uses no network, and starts no program other than `hc`, with 
 
 ## ArmadAI layer
 
-The layer only shows for an agent whose folder, or one of its parents (at most 12 levels up, and not above your home folder), holds `.armadai/project.yaml`, and only when an `armadai` binary is in your `PATH`. Otherwise nothing of it is visible and it runs nothing. It calls the `armadai` binary, which has its own license and is not redistributed by this mod: `armadai --version` once (after the first project is found), then `armadai flow status --json` every 3 seconds and whenever its state folder changes, once per project root, in that root. It reads `<ancestor of the agent's folder>/.armadai/project.yaml` (existence only) and watches `<root>/.armadai/state/claude` for changes. It shows the flows (runs, steps, loops), a `<flow>/<step>` badge from the labels of the agent's terminal, and the name of a long command from its `armadai.job` label. The names it relies on (labels, keys of `flow status --json`) come from `contract/contract.json`, copied from armadai at the commit named in the changelog.
+The layer only shows for an agent whose folder, or one of its parents (at most 12 levels up, and not above your home folder), holds `.armadai/project.yaml`, and only when an `armadai` binary is in your `PATH`. Otherwise nothing of it is visible and it runs nothing. It calls the `armadai` binary, which has its own license and is not redistributed by this mod: `armadai --version` once (after the first project is found), then `armadai flow status --json` every 3 seconds and when its state folder changes, once per project root, in that root (a change within a second after a cycle waits for the next 3 second cycle). It reads `<ancestor of the agent's folder>/.armadai/project.yaml` (existence only) and watches `<root>/.armadai/state/claude` for changes. It shows the flows (runs, steps, loops), a `<flow>/<step>` badge from the labels of the agent's terminal, and the name of a long command from its `armadai.job` label. The names it relies on (labels, keys of `flow status --json`) come from `contract/contract.json`, copied from armadai at the commit named in the changelog.
 
 While Herdr's window is hidden, the layer runs nothing and watches nothing.
 
 An agent working in a git worktree that has no `.armadai` folder of its own shows no badge and no flows: in this version, the layer does not follow a worktree back to its main checkout.
+
+## Look
+
+The images are drawn from scratch for this mod and are under its MIT license; none is copied from, traced from or based on another mod, an artist's work or a franchise.
+
+Only a ship under sail moves, and so does the spark of a running command: at each refresh of the 3 second data cycle the hull moves up or down by 2 px and the waves under it shift by half a wavelength, and the spark lights or goes out. There is no continuous animation (it costs about 13 points of CPU, because Herdr redraws the whole window while any animation runs), so nothing moves between two refreshes, and nothing moves when the panel is hidden, as the data cycle stops. A ship at anchor, in port or with its flag up is still (the flag-up ship says it needs you by its red hanging sail with a white "!"). The motion cannot be turned off in this version: no reduced-motion setting that a mod can read was found in Herdr's documentation, and the mod has no settings. Each ship keeps its state word and a still image that tells its state apart.
 
 ## License
 

@@ -31,6 +31,7 @@ const agent = (over) => ({
   since: 4000,
   title: "title-1",
   pane_name: null,
+  tab_name: "tab-1",
   program: { name: "Claude Code" },
   ...over,
 });
@@ -112,11 +113,11 @@ test("inStateMs is now - since, and a null since stays null", () => {
   assert.equal(agents[1].since, null);
 });
 
-test("an agent row takes its cwd from its pane, its name from the pane name then the title", () => {
+test("an agent row takes its cwd from its pane, its name from the pane name then the title (no tab name)", () => {
   const { agents } = snapshot({
     agents: [
       agent({ address: "t1", pane: "p1", pane_name: "named" }),
-      agent({ address: "t2", pane: "p2", title: "titled" }),
+      agent({ address: "t2", pane: "p2", pane_name: null, tab_name: "" }),
     ],
     terminals: [],
     panes: [
@@ -128,7 +129,7 @@ test("an agent row takes its cwd from its pane, its name from the pane name then
   assert.equal(agents[0].cwd, "/work/one");
   assert.equal(agents[1].cwd, "/work/two");
   assert.equal(agents[0].name, "named");
-  assert.equal(agents[1].name, "titled");
+  assert.equal(agents[1].name, "title-1");
   assert.equal(agents[0].programName, "Claude Code");
 });
 
@@ -150,9 +151,96 @@ test("only agents whose program key is claude run Claude Code", () => {
   );
 });
 
+test("an agent with a title that is its own id is named after its tab (the real shape seen in the M4.4 trial)", () => {
+  const { agents } = snapshot({
+    agents: [
+      agent({
+        address: "t7q",
+        pane_name: null,
+        title: "t7q",
+        tab_name: "trial-anchor",
+      }),
+      agent({
+        address: "t7r",
+        pane_name: null,
+        title: "some terminal title",
+        tab_name: "trial-sail",
+      }),
+    ],
+    terminals: [],
+    panes: [],
+    now: 9000,
+  });
+  assert.equal(agents[0].name, "trial-anchor");
+  assert.equal(agents[1].name, "trial-sail");
+});
+
+test("the pane name comes before the tab name, the tab name before the title", () => {
+  const { agents } = snapshot({
+    agents: [
+      agent({ address: "t7", title: "titled", tab_name: "tab-x" }),
+      agent({
+        address: "t8",
+        pane_name: "named",
+        title: "titled",
+        tab_name: "tab-x",
+      }),
+    ],
+    terminals: [],
+    panes: [],
+    now: 9000,
+  });
+  assert.equal(agents[0].name, "tab-x");
+  assert.equal(agents[1].name, "named");
+});
+
+test("a tab named after its program tells nothing: the title is used, never the bare id", () => {
+  const { agents } = snapshot({
+    agents: [
+      agent({ address: "t3", title: "fix-login", tab_name: "Claude Code" }),
+      agent({ address: "t4", title: "t4", tab_name: "Claude Code" }),
+    ],
+    terminals: [],
+    panes: [],
+    now: 9000,
+  });
+  assert.equal(agents[0].name, "fix-login");
+  assert.equal(agents[1].name, "Claude Code");
+});
+
+test("a name that comes from the tab reads `<space> / <tab>` (real AgentInfo shape: space_name, tab_name); a pane name or a title does not", () => {
+  const real = (over) =>
+    agent({
+      address: "t1",
+      space: "s1",
+      space_name: "armadai",
+      tab: "tb1",
+      tab_index: 0,
+      tab_name: "1",
+      ...over,
+    });
+  const { agents } = snapshot({
+    agents: [
+      real({}),
+      real({ pane_name: "reviewer" }),
+      real({ tab_name: "Claude Code", title: "fix-login" }),
+      real({ tab_name: "Claude Code", title: "t1" }),
+      real({ space_name: "", tab_name: "7" }),
+      real({ space_name: undefined, tab_name: "8" }),
+    ],
+    terminals: [],
+    panes: [],
+    now: 9000,
+  });
+  assert.deepEqual(
+    agents.map((a) => a.name),
+    ["armadai / 1", "reviewer", "fix-login", "armadai / Claude Code", "7", "8"],
+  );
+});
+
 test("an empty title falls back to the address", () => {
   const { agents } = snapshot({
-    agents: [agent({ address: "t5", pane_name: "", title: "" })],
+    agents: [agent({ address: "t5", pane_name: "", title: "", tab_name: "" })],
     terminals: [],
     panes: [],
     now: 9000,
