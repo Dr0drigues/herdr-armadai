@@ -1,4 +1,4 @@
-// Pure: which image each view shows, and how far a working ship has drifted. No clock, no host import.
+// Pure: which image each view shows. No clock, no host import.
 
 /** The ship of each Herdr status; a status with no ship (`unknown`) draws none. */
 export const SHIPS = {

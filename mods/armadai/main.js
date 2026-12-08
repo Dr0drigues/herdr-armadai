@@ -81,14 +81,15 @@ const CHART_PX = 20;
 const CANNON_PX = 24;
 const SPARK_PX = 12;
 const ICON_PX = 14;
-// The waves of a working ship are a strip under its hull, inside its own box: one 2x tile whose
-// wavelength (32 px) is the slide, so the loop is seamless. The strip shows only the rows that are
-// still sea under the hull.
+// The waves of a working ship are a strip under its hull, inside its own box. A 2x tile (64 px)
+// swings to and fro behind it by SLIDE_PX; it covers the 36 px strip at both ends only while
+// SLIDE_PX <= 64 - 36 = 28 (a wavelength is 32 px, so 16 is half of one). The strip shows only
+// the rows that are still sea under the hull.
 const WAVES_STRIP_TOP = 21;
 const WAVES_STRIP_H = 5;
 const WAVES_TILE_PX = 64;
 const WAVES_TILE_TOP = -45;
-const SLIDE_PX = 32;
+const SLIDE_PX = 16;
 
 /** A full-color image of the mod, at the size of its viewBox ratio. */
 const picture = (file, w, h) =>
