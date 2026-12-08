@@ -162,6 +162,14 @@ export function themeViolations(name, raw) {
     out.push(
       `${name}: timer other than cx.timer.every(REFRESH_MS, or cx.timer.every(CLAUDE_MS, in main.js`,
     );
+  if (name.endsWith(".js")) {
+    // Images are full-color (`image()`); `svg()` tints them with one color (M4.1, B).
+    if (/\bsvg\s*\(/.test(code)) out.push(`${name}: svg() call, use image()`);
+    // Only the periods of ANIM are played (CPU bound, Q16).
+    for (const m of code.matchAll(/\.loop\(([^)]*)\)/g))
+      if (!/\bperiod:\s*ANIM\.(?:fade|bob|waves|spark)\s*\}/.test(m[1]))
+        out.push(`${name}: loop period not ANIM.<key>: ${m[0].slice(0, 50)}`);
+  }
   if (PURE_FILES.includes(name)) {
     if (/\b(?:Date|performance)\b/.test(code))
       out.push(`${name}: reads the clock`);
@@ -624,6 +632,35 @@ test("each themed text, as a literal, is refused outside labels.js", () => {
         [`main.js: themed text "${t}" outside labels.js`],
         src,
       );
+});
+
+test("svg() is refused in a mod script, image() is not", () => {
+  assert.deepEqual(themeViolations("main.js", 'svg("mods/a/b.svg");'), [
+    "main.js: svg() call, use image()",
+  ]);
+  assert.deepEqual(themeViolations("main.js", 'x.svg ("a")'), [
+    "main.js: svg() call, use image()",
+  ]);
+  assert.deepEqual(themeViolations("main.js", 'image("mods/a/b.svg");'), []);
+  assert.deepEqual(themeViolations("main.js", "// svg(x) is tinted"), []);
+});
+
+test("a loop period must be an ANIM key", () => {
+  const ok = 'el.loop("top", { from: 0, to: 2, period: ANIM.bob });';
+  assert.deepEqual(themeViolations("main.js", ok), []);
+  for (const bad of [
+    'el.loop("top", { from: 0, to: 2, period: 2400 });',
+    'el.loop("top", { from: 0, to: 2, period: PERIOD });',
+    'el.loop("top", { from: 0, to: 2, period });',
+    'el.loop("top", { from: 0, to: 2, period: ANIM.slow });',
+    'el.loop("top", { from: 0, to: 2, period: ANIM.bob * 2 });',
+    'el.loop("top", POLICY);',
+  ])
+    assert.equal(themeViolations("main.js", bad).length, 1, bad);
+  assert.deepEqual(
+    themeViolations("main.js", `${ok}\nel.loop("left", { period: 90 });`),
+    ['main.js: loop period not ANIM.<key>: .loop("left", { period: 90 })'],
+  );
 });
 
 test("a themed text is refused in a .json file too", () => {
