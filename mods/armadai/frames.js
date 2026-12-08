@@ -34,10 +34,10 @@ export function asset(name, dark) {
   return `${dark ? "dark" : "light"}/${name}`;
 }
 
-/** The two images of a ship, `light/ship-sail-1.svg`-style, or null for a status with no ship. */
-export function shipFrames(status, dark) {
+/** The image of a ship, `light/ship-sail.svg`-style, or null for a status with no ship. */
+export function shipImage(status, dark) {
   if (!Object.hasOwn(SHIPS, status)) return null;
-  return [1, 2].map((n) => asset(`ship-${SHIPS[status]}-${n}.svg`, dark));
+  return asset(`ship-${SHIPS[status]}.svg`, dark);
 }
 
 /** The cannon and its spark while the command runs; the spark is absent once it is finished. */

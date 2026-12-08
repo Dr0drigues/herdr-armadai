@@ -10,7 +10,7 @@ import {
   ICONS,
   MOTION,
   SHIPS,
-  shipFrames,
+  shipImage,
   shipMotion,
 } from "../mods/armadai/frames.js";
 
@@ -22,41 +22,28 @@ const sha = (file) =>
     .digest("hex");
 const STATUSES = Object.keys(SHIPS);
 
-test("each status has two ship images in each mode: files that exist and differ", () => {
+test("each status has one ship image per mode: a file that exists, distinct from the others", () => {
   assert.deepEqual(STATUSES, ["idle", "working", "blocked", "done"]);
-  for (const status of STATUSES)
-    for (const dark of [false, true]) {
-      const frames = shipFrames(status, dark);
-      assert.equal(frames.length, 2, status);
-      for (const f of frames) assert.ok(exists(f), f);
-      assert.notEqual(frames[0], frames[1], status);
-      assert.notEqual(sha(frames[0]), sha(frames[1]), `${status} dark=${dark}`);
-    }
-});
-
-test("the 8 ship files of a mode have distinct contents", () => {
   for (const dark of [false, true]) {
-    const hashes = STATUSES.flatMap((s) => shipFrames(s, dark)).map(sha);
-    assert.equal(hashes.length, 8);
-    assert.equal(new Set(hashes).size, 8, `dark=${dark}`);
+    const files = STATUSES.map((s) => shipImage(s, dark));
+    for (const f of files) assert.ok(exists(f), f);
+    assert.equal(new Set(files).size, 4, `dark=${dark}`);
+    assert.equal(new Set(files.map(sha)).size, 4, `dark=${dark}`);
   }
 });
 
-test("the light set and the dark set of a status differ in name and in content", () => {
+test("the light image and the dark image of a status differ in name and in content", () => {
   for (const status of STATUSES) {
-    const light = shipFrames(status, false);
-    const dark = shipFrames(status, true);
-    for (const i of [0, 1]) {
-      assert.notEqual(light[i], dark[i]);
-      assert.ok(light[i].startsWith("light/") && dark[i].startsWith("dark/"));
-      assert.notEqual(sha(light[i]), sha(dark[i]), `${status} ${i}`);
-    }
+    const light = shipImage(status, false);
+    const dark = shipImage(status, true);
+    assert.ok(light.startsWith("light/") && dark.startsWith("dark/"));
+    assert.notEqual(sha(light), sha(dark), status);
   }
 });
 
 test("a status with no ship draws none", () => {
-  assert.equal(shipFrames("unknown", false), null);
-  assert.equal(shipFrames("constructor", true), null);
+  assert.equal(shipImage("unknown", false), null);
+  assert.equal(shipImage("constructor", true), null);
 });
 
 test("the spark is there while the command runs and gone once it is finished", () => {

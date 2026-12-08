@@ -24,7 +24,7 @@ import {
   asset,
   fuseFrames,
   ICONS,
-  shipFrames,
+  shipImage,
   shipMotion,
 } from "./frames.js";
 import {
@@ -363,8 +363,8 @@ export default class ModView extends View {
       .flex_none()
       .w(SHIP_W)
       .h(SHIP_H + BOB_PX);
-    const frames = shipFrames(status, dark);
-    if (frames === null) return box;
+    const image = shipImage(status, dark);
+    if (image === null) return box;
     const motion = shipMotion(status);
     return box
       .child(
@@ -377,7 +377,7 @@ export default class ModView extends View {
           .when(motion.includes("bob"), (el) =>
             el.loop("top", { from: 0, to: BOB_PX, period: ANIM.bob }),
           )
-          .child(picture(frames[0], SHIP_W, SHIP_H).absolute().top(0).left(0)),
+          .child(picture(image, SHIP_W, SHIP_H).absolute().top(0).left(0)),
       )
       .when(motion.includes("waves"), (el) => el.child(this.waves(dark)));
   }

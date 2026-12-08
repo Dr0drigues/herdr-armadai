@@ -449,11 +449,11 @@ test("inside light/ and dark/, only plain visible .svg files are accepted", () =
 test("a name in light/ without its dark/ pair, or the other way, is named", () => {
   assert.deepEqual(
     entryViolations([
-      folder("light", [file("ship-sail-1.svg"), file("both.svg")]),
+      folder("light", [file("ship-sail.svg"), file("both.svg")]),
       folder("dark", [file("both.svg"), file("flag.svg")]),
     ]),
     [
-      "light/ship-sail-1.svg: no dark/ship-sail-1.svg",
+      "light/ship-sail.svg: no dark/ship-sail.svg",
       "dark/flag.svg: no light/flag.svg",
     ],
   );
@@ -574,14 +574,10 @@ test("the mod folder has no violation", () => {
 
 /** The validated image titles (Q19, 2026-12-08): the same in light/ and dark/. */
 export const IMAGE_TITLES = {
-  "ship-anchor-1.svg": "Ship at anchor",
-  "ship-anchor-2.svg": "Ship at anchor, second frame",
-  "ship-sail-1.svg": "Ship under sail",
-  "ship-sail-2.svg": "Ship under sail, second frame",
-  "ship-flag-1.svg": "Ship with flag up, needs you",
-  "ship-flag-2.svg": "Ship with flag up, needs you, second frame",
-  "ship-port-1.svg": "Ship in port",
-  "ship-port-2.svg": "Ship in port, second frame",
+  "ship-anchor.svg": "Ship at anchor",
+  "ship-sail.svg": "Ship under sail",
+  "ship-flag.svg": "Ship with flag up, needs you",
+  "ship-port.svg": "Ship in port",
   "waves.svg": "Waves",
   "cannon.svg": "Cannon",
   "spark.svg": "Fuse lit",
@@ -612,8 +608,8 @@ export function titleViolations(files) {
   return out;
 }
 
-test("the 15 image titles are the validated ones, the same in light/ and dark/", () => {
-  assert.equal(Object.keys(IMAGE_TITLES).length, 15);
+test("the 11 image titles are the validated ones, the same in light/ and dark/", () => {
+  assert.equal(Object.keys(IMAGE_TITLES).length, 11);
   assert.deepEqual(titleViolations(readMod()), []);
 });
 
@@ -648,7 +644,7 @@ const FLAG_SAIL = 'points="16,10 32,10 30,15.5 18,19.5" fill="';
 export function redViolations(files) {
   const out = [];
   for (const [name, text] of Object.entries(files)) {
-    const m = /^(light|dark)\/ship-(\w+)-\d\.svg$/.exec(name);
+    const m = /^(light|dark)\/ship-(\w+)\.svg$/.exec(name);
     if (!m) continue;
     const low = text.toLowerCase();
     const red = NEEDS_YOU_RED[m[1] === "light" ? 0 : 1];
@@ -669,13 +665,13 @@ export function redViolations(files) {
 
 test("only the flag-up ships hold the 'needs you' red", () => {
   const files = readMod();
-  assert.equal(Object.keys(files).filter((n) => /\/ship-/.test(n)).length, 16);
+  assert.equal(Object.keys(files).filter((n) => /\/ship-/.test(n)).length, 8);
   assert.deepEqual(redViolations(files), []);
 });
 
 test("no ship image has a pennant: the mast carries no polygon at its top", () => {
   const ships = Object.entries(readMod()).filter(([n]) => /\/ship-/.test(n));
-  assert.equal(ships.length, 16);
+  assert.equal(ships.length, 8);
   for (const [name, text] of ships)
     assert.ok(
       !/<polygon points="(?:25,\d|16\.6,9 )/.test(text),
@@ -684,32 +680,38 @@ test("no ship image has a pennant: the mast carries no polygon at its top", () =
 });
 
 test("a red on a non-flag ship, or a flag-up ship without its red sail or its exclamation mark, is refused with its file", () => {
+  const sail = (red, bang) =>
+    `<polygon ${FLAG_SAIL}${red}"/>${'<rect fill="#ffffff"/>'.repeat(bang)}`;
   assert.deepEqual(
     redViolations({
-      "light/ship-anchor-1.svg": '<polygon fill="#d93a40"/>',
-      "dark/ship-flag-1.svg": '<polygon fill="#f5b83d"/>',
-      "light/ship-flag-1.svg": `<polygon ${FLAG_SAIL}#d93a40"/><rect fill="#ffffff"/>`,
-      "dark/ship-sail-2.svg": '<circle fill="#FF5A60"/>',
-      "light/ship-flag-2.svg": `<polygon ${FLAG_SAIL}#d93a40"/><rect fill="#ffffff"/><rect fill="#ffffff"/>`,
-      "dark/ship-flag-2.svg": `<polygon ${FLAG_SAIL}#ff5a60"/><rect fill="#ffffff"/><rect fill="#ffffff"/>`,
-      "light/ship-port-1.svg": '<polygon fill="#d93a41"/>',
-      "dark/ship-port-2.svg": '<polygon fill="#d34"/>',
-      "light/ship-port-2.svg": '<polygon fill="#8b5a2b"/>',
-      "dark/ship-anchor-2.svg": '<polygon fill="#d93a40ff"/>',
-      "dark/ship-anchor-1.svg": '<polygon fill="#d34f"/>',
-      "light/ship-sail-1.svg": '<polygon fill="#8b5a2bff"/>',
+      "light/ship-anchor.svg": '<polygon fill="#d93a40"/>',
+      "dark/ship-flag.svg": '<polygon fill="#f5b83d"/>',
+      "light/ship-flag.svg": sail("#d93a40", 1),
+      "dark/ship-sail.svg": '<circle fill="#FF5A60"/>',
+      "light/ship-port.svg": '<polygon fill="#d93a41"/>',
+      "dark/ship-port.svg": '<polygon fill="#d34"/>',
+      "light/ship-sail.svg": '<polygon fill="#8b5a2bff"/>',
+      "dark/ship-anchor.svg": '<polygon fill="#d93a40ff"/>',
     }),
     [
-      "light/ship-anchor-1.svg: red on a ship that does not need you",
-      "dark/ship-flag-1.svg: no red sail",
-      'dark/ship-flag-1.svg: no white "!" on the sail',
-      'light/ship-flag-1.svg: no white "!" on the sail',
-      "dark/ship-sail-2.svg: red on a ship that does not need you",
-      "light/ship-port-1.svg: red on a ship that does not need you",
-      "dark/ship-port-2.svg: red on a ship that does not need you",
-      "dark/ship-anchor-2.svg: red on a ship that does not need you",
-      "dark/ship-anchor-1.svg: red on a ship that does not need you",
+      "light/ship-anchor.svg: red on a ship that does not need you",
+      "dark/ship-flag.svg: no red sail",
+      'dark/ship-flag.svg: no white "!" on the sail',
+      'light/ship-flag.svg: no white "!" on the sail',
+      "dark/ship-sail.svg: red on a ship that does not need you",
+      "light/ship-port.svg: red on a ship that does not need you",
+      "dark/ship-port.svg: red on a ship that does not need you",
+      "dark/ship-anchor.svg: red on a ship that does not need you",
     ],
+  );
+  assert.deepEqual(
+    redViolations({
+      "light/ship-flag.svg": sail("#d93a40", 2),
+      "dark/ship-flag.svg": sail("#ff5a60", 2),
+      "light/ship-port.svg": '<polygon fill="#8b5a2b"/>',
+      "dark/ship-anchor.svg": '<polygon fill="#d34f"/>',
+    }),
+    ["dark/ship-anchor.svg: red on a ship that does not need you"],
   );
 });
 
