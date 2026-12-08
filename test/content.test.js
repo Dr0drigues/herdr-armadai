@@ -169,6 +169,9 @@ export function themeViolations(name, raw) {
     for (const m of code.matchAll(/\.loop\(([^)]*)\)/g))
       if (!/\bperiod:\s*ANIM\.(?:fade|bob|waves|spark)\s*\}/.test(m[1]))
         out.push(`${name}: loop period not ANIM.<key>: ${m[0].slice(0, 50)}`);
+    // `.loop` with ANIM periods is the only animation (Q16).
+    for (const m of code.matchAll(/\.(spin|transition|frames)\s*\(/g))
+      out.push(`${name}: animation .${m[1]}(, only .loop with ANIM periods`);
   }
   if (PURE_FILES.includes(name)) {
     if (/\b(?:Date|performance)\b/.test(code))
@@ -542,6 +545,86 @@ test("the mod folder has no violation", () => {
   assert.deepEqual(formViolations(readMod()), []);
 });
 
+/** The validated image titles (Q19, Dimitri, 2026-12-08): the same in light/ and dark/. */
+export const IMAGE_TITLES = {
+  "ship-anchor-1.svg": "Ship at anchor",
+  "ship-anchor-2.svg": "Ship at anchor, second frame",
+  "ship-sail-1.svg": "Ship under sail",
+  "ship-sail-2.svg": "Ship under sail, second frame",
+  "ship-flag-1.svg": "Ship with flag up, needs you",
+  "ship-flag-2.svg": "Ship with flag up, needs you, second frame",
+  "ship-port-1.svg": "Ship in port",
+  "ship-port-2.svg": "Ship in port, second frame",
+  "waves.svg": "Waves",
+  "cannon.svg": "Cannon",
+  "spark.svg": "Fuse lit",
+  "gauge.svg": "Context gauge",
+  "chest.svg": "Loot",
+  "chart.svg": "Chart",
+  "chart-mark.svg": "Mark on the chart",
+  "port.svg": "Port",
+};
+
+/** One line per image of light/ and dark/ whose title is not the validated one, or whose file is not in the table. */
+export function titleViolations(files) {
+  const out = [];
+  for (const dir of THEME_DIRS)
+    for (const [name, text] of Object.entries(files)) {
+      if (!name.startsWith(`${dir}/`)) continue;
+      const base = name.slice(dir.length + 1);
+      const title = /^<svg [^>]*>\s*<title>([^<]*)<\/title>/.exec(text)?.[1];
+      if (!(base in IMAGE_TITLES))
+        out.push(`${name}: image not in the title table`);
+      else if (title !== IMAGE_TITLES[base])
+        out.push(
+          `${name}: title ${JSON.stringify(title)}, expected ${JSON.stringify(IMAGE_TITLES[base])}`,
+        );
+    }
+  for (const dir of THEME_DIRS)
+    for (const base of Object.keys(IMAGE_TITLES))
+      if (!(`${dir}/${base}` in files)) out.push(`${dir}/${base}: missing`);
+  return out;
+}
+
+test("the 16 image titles are the validated ones, the same in light/ and dark/", () => {
+  assert.equal(Object.keys(IMAGE_TITLES).length, 16);
+  assert.deepEqual(titleViolations(readMod()), []);
+});
+
+test("an unvalidated, missing or differing image title is refused with its file", () => {
+  const img = (t) => `<svg xmlns="x"><title>${t}</title></svg>`;
+  const files = (light, dark) => ({
+    "light/waves.svg": img(light),
+    "dark/waves.svg": img(dark),
+  });
+  const others = Object.keys(IMAGE_TITLES).filter((n) => n !== "waves.svg");
+  const full = (extra) =>
+    Object.fromEntries([
+      ...others.flatMap((n) => [
+        [`light/${n}`, img(IMAGE_TITLES[n])],
+        [`dark/${n}`, img(IMAGE_TITLES[n])],
+      ]),
+      ...Object.entries(extra),
+    ]);
+  assert.deepEqual(titleViolations(full(files("Waves", "Waves"))), []);
+  assert.deepEqual(titleViolations(full(files("Sea", "Sea"))), [
+    'light/waves.svg: title "Sea", expected "Waves"',
+    'dark/waves.svg: title "Sea", expected "Waves"',
+  ]);
+  assert.deepEqual(titleViolations(full(files("Waves", "Sea"))), [
+    'dark/waves.svg: title "Sea", expected "Waves"',
+  ]);
+  assert.deepEqual(titleViolations(full({ "light/waves.svg": img("Waves") })), [
+    "dark/waves.svg: missing",
+  ]);
+  assert.deepEqual(
+    titleViolations(
+      full({ ...files("Waves", "Waves"), "light/new.svg": img("Waves") }),
+    ),
+    ["light/new.svg: image not in the title table"],
+  );
+});
+
 const TIMER_LINE =
   "cx.timer.every(REFRESH_MS, or cx.timer.every(CLAUDE_MS, in main.js";
 const timerMsg = (name) => `${name}: timer other than ${TIMER_LINE}`;
@@ -661,6 +744,15 @@ test("a loop period must be an ANIM key", () => {
     themeViolations("main.js", `${ok}\nel.loop("left", { period: 90 });`),
     ['main.js: loop period not ANIM.<key>: .loop("left", { period: 90 })'],
   );
+});
+
+test("only .loop animates: .spin(, .transition( and .frames( are refused", () => {
+  for (const m of ["spin", "transition", "frames"])
+    assert.deepEqual(themeViolations("main.js", `el.${m}(300);`), [
+      `main.js: animation .${m}(, only .loop with ANIM periods`,
+    ]);
+  assert.deepEqual(themeViolations("main.js", "// el.spin(300)"), []);
+  assert.deepEqual(themeViolations("main.js", "frames(2); x.framesCount"), []);
 });
 
 test("a themed text is refused in a .json file too", () => {
