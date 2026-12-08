@@ -138,7 +138,8 @@ test("the waves of a working ship are a strip inside its box, and they slide", a
     c.slice(at - 5, at).map(([k, ...v]) => [k, v[0]]),
   );
   assert.deepEqual(Object.keys(strip), ["absolute", "top", "left", "w", "h"]);
-  assert.ok(strip.top >= 0, `top ${strip.top}`);
+  // The hull of the ship ends at 27/32 of the image height; the strip starts under it.
+  assert.ok(strip.top >= (27 / 32) * SHIP_H, `top ${strip.top}`);
   assert.ok(strip.top + strip.h <= SHIP_H + BOB_PX, "inside the box height");
   assert.equal(strip.left, 0);
   assert.equal(strip.w, SHIP_W);
@@ -151,6 +152,13 @@ test("the waves of a working ship are a strip inside its box, and they slide", a
   assert.ok(tile);
   const tileW = c.slice(c.indexOf(tile)).find(([k]) => k === "w")[1];
   assert.ok(Math.min(from, to) <= 0 && Math.max(from, to) <= 0);
+  // The window of the tile seen through the strip holds the wave line (y = 24 of the 32 units of waves.svg).
+  const tileTop = c.slice(c.indexOf(tile)).find(([k]) => k === "top")[1];
+  const unit = tileW / 32;
+  assert.ok(
+    -tileTop / unit <= 24 && 24 <= (-tileTop + strip.h) / unit,
+    `tile window ${-tileTop / unit}..${(-tileTop + strip.h) / unit}`,
+  );
   assert.ok(tileW + Math.min(from, to) >= SHIP_W, "no gap on the right");
   assert.ok(Math.max(from, to) <= 0, "no gap on the left");
 });

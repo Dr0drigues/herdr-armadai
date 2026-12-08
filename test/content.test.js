@@ -640,6 +640,18 @@ function isStrongRed(hex) {
 /** The hanging sail of the flag-up ships: the one polygon that must be red (no ship has a pennant any more). */
 const FLAG_SAIL = 'points="16,10 32,10 30,15.5 18,19.5" fill="';
 
+/** The white rects (the bar and the dot of the "!") that lie inside the bounding box of the hanging sail. */
+function whiteOnSail(low) {
+  let n = 0;
+  for (const m of low.matchAll(
+    /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="#ffffff"\/>/g,
+  )) {
+    const [x, y, w, h] = m.slice(1).map(Number);
+    if (x >= 16 && x + w <= 32 && y >= 10 && y + h <= 19.5) n++;
+  }
+  return n;
+}
+
 /** One line per ship image that is not flag-up yet holds a strong red, or per flag-up one whose hanging sail is not red with a white "!". */
 export function redViolations(files) {
   const out = [];
@@ -650,7 +662,7 @@ export function redViolations(files) {
     const red = NEEDS_YOU_RED[m[1] === "light" ? 0 : 1];
     if (m[2] === "flag" && !low.includes(`${FLAG_SAIL}${red}"`))
       out.push(`${name}: no red sail`);
-    if (m[2] === "flag" && (low.match(/fill="#ffffff"/g) ?? []).length < 2)
+    if (m[2] === "flag" && whiteOnSail(low) < 2)
       out.push(`${name}: no white "!" on the sail`);
     const colours = [
       ...low.matchAll(
@@ -669,19 +681,39 @@ test("only the flag-up ships hold the 'needs you' red", () => {
   assert.deepEqual(redViolations(files), []);
 });
 
-test("no ship image has a pennant: the mast carries no polygon at its top", () => {
+/** True when a polygon has a point at the top of the mast (y <= 4): that is where a pennant flew. */
+function hasPennant(text) {
+  for (const m of text.matchAll(/<polygon points="([^"]*)"/g)) {
+    const nums = m[1]
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (nums.some((v, i) => i % 2 === 1 && v <= 4)) return true;
+  }
+  return false;
+}
+
+test("no ship image has a pennant: no polygon reaches the top of the mast", () => {
   const ships = Object.entries(readMod()).filter(([n]) => /\/ship-/.test(n));
   assert.equal(ships.length, 8);
   for (const [name, text] of ships)
-    assert.ok(
-      !/<polygon points="(?:25,\d|16\.6,9 )/.test(text),
-      `${name}: pennant`,
-    );
+    assert.ok(!hasPennant(text), `${name}: pennant`);
+  for (const pts of [
+    "24,1 30,2 24,4",
+    "25,3 31,4.5,25,6",
+    "16.6,9 21,10.5 16.6,4",
+  ])
+    assert.ok(hasPennant(`<polygon points="${pts}" fill="#f00"/>`), pts);
+  assert.ok(!hasPennant('<polygon points="8,20 40,20 36,27 12,27"/>'));
 });
 
 test("a red on a non-flag ship, or a flag-up ship without its red sail or its exclamation mark, is refused with its file", () => {
+  const bangs = [
+    '<rect x="23.3" y="10.9" width="1.4" height="3.9" fill="#ffffff"/>',
+    '<rect x="23.3" y="15.9" width="1.4" height="1.1" fill="#ffffff"/>',
+  ];
   const sail = (red, bang) =>
-    `<polygon ${FLAG_SAIL}${red}"/>${'<rect fill="#ffffff"/>'.repeat(bang)}`;
+    `<polygon ${FLAG_SAIL}${red}"/>${bangs.slice(0, bang).join("")}`;
   assert.deepEqual(
     redViolations({
       "light/ship-anchor.svg": '<polygon fill="#d93a40"/>',
@@ -717,13 +749,24 @@ test("a red on a non-flag ship, or a flag-up ship without its red sail or its ex
 
 test("a flag-up ship with the red anywhere but on the hanging sail has no red sail", () => {
   const hull = (red) =>
-    `<polygon points="8,20 40,20 36,27 12,27" fill="${red}"/><rect fill="#ffffff"/><rect fill="#ffffff"/>`;
+    `<polygon points="8,20 40,20 36,27 12,27" fill="${red}"/><rect x="23.3" y="10.9" width="1.4" height="3.9" fill="#ffffff"/><rect x="23.3" y="15.9" width="1.4" height="1.1" fill="#ffffff"/>`;
   assert.deepEqual(
     redViolations({
       "light/ship-flag.svg": hull("#d93a40"),
       "dark/ship-flag.svg": hull("#ff5a60"),
     }),
     ["light/ship-flag.svg: no red sail", "dark/ship-flag.svg: no red sail"],
+  );
+});
+
+test("a flag-up ship whose white marks are not on the sail has no exclamation mark", () => {
+  const off = (x, y) =>
+    `<rect x="${x}" y="${y}" width="1.4" height="1.1" fill="#ffffff"/>`;
+  assert.deepEqual(
+    redViolations({
+      "light/ship-flag.svg": `<polygon ${FLAG_SAIL}#d93a40"/>${off(23.3, 22)}${off(23.3, 24)}`,
+    }),
+    ['light/ship-flag.svg: no white "!" on the sail'],
   );
 });
 
