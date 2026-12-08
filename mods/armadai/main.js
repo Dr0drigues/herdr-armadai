@@ -65,6 +65,9 @@ import { metricsFor, sessionFile } from "./sessions.js";
 const REFRESH_MS = 3000;
 // Each pass tails 4 MiB per Claude Code agent: slower than the 3 s lists, and totals need no more.
 const CLAUDE_MS = 10000;
+// A watch event this soon after a layer cycle ended is taken for that cycle's own write (or is read by
+// the next 3 s cycle anyway): it does not start another cycle, so a folder the cycle changes cannot keep it running.
+const WATCH_QUIET_MS = 1000;
 const SCREEN_LINES = "40";
 // shortcut: at most 8 commands are read per cycle, raise it if someone runs more at once.
 const MAX_READS = 8;
@@ -110,6 +113,7 @@ export default class ModView extends View {
     this.layer = { byAgent: new Map(), flows: new Map() };
     this.watches = new Map();
     this.layerBusy = false;
+    this.layerEnd = 0;
     if (props()?.role === "titlebar" || checking()) return;
     cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));
     if (props()?.role === "lines") this.refresh(cx);
@@ -146,6 +150,7 @@ export default class ModView extends View {
           if (window()?.visible !== false) this.syncWatches(cx);
         } finally {
           this.layerBusy = false;
+          this.layerEnd = Date.now();
         }
         cx.notify();
       });
@@ -186,7 +191,7 @@ export default class ModView extends View {
       }
       if (this.watches.get(root) !== w) return; // cancelled
       this.armWatch(root, cx);
-      this.refreshLayer(cx);
+      if (Date.now() - this.layerEnd >= WATCH_QUIET_MS) this.refreshLayer(cx);
     });
   }
 

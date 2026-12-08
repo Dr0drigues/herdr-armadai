@@ -173,3 +173,13 @@ test("bench: one minute of the trial montage", async () => {
   assert.equal(n.watchArmed, 1);
 });
 
+test("a watch that fires on the cycle's own write does not keep the cycle running", async () => {
+  const n = await bench({ selfWrite: true });
+  console.log("COST BENCH self-writing", JSON.stringify(n));
+  assert.equal(n.exec["armadai flow"], 20);
+});
+
+test("a change of the folder by something else, well after a cycle, starts one cycle", async () => {
+  const n = await bench({ events: [4500] });
+  assert.equal(n.exec["armadai flow"], 21);
+});
