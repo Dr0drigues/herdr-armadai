@@ -170,6 +170,8 @@ test("a watch event that fires does not move a pose: only the 3 s refresh does",
     spawn: (f) => tasks.push(f(cx).catch(() => {})),
     notify() {},
   };
+  // init left a layer cycle marked as running: free it so the watch event really starts one.
+  view.layerBusy = false;
   view.armWatch("/root", cx);
   await Promise.all(tasks);
   assert.ok(fired, "the watch event was delivered");
