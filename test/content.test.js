@@ -614,6 +614,12 @@ test("each themed text, as a literal, is refused outside labels.js", () => {
       );
 });
 
+test("a themed text is refused in a .json file too", () => {
+  assert.deepEqual(themeViolations("mod.json", '{ "title": "Fleet" }'), [
+    'mod.json: themed text "Fleet" outside labels.js',
+  ]);
+});
+
 test("themed texts are allowed in labels.js, comments and images, and only as whole words", () => {
   assert.deepEqual(
     themeViolations("labels.js", 'export const A = "Fleet";'),

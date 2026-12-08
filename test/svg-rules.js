@@ -74,10 +74,11 @@ function valueOk(el, attr, value, refs) {
   if (attr === "xmlns")
     return el === "svg" && value === "http://www.w3.org/2000/svg";
   if (attr === "viewBox")
-    return new RegExp(`^${NUM}(?:[\\s,]+${NUM}){3}$`).test(value);
+    return new RegExp(`^${NUM}(?:[ \\t\\r\\n,]+${NUM}){3}$`).test(value);
   if (LENGTH_ATTRS.includes(attr)) return LENGTH.test(value);
-  if (attr === "d") return /^[MmLlHhVvCcSsQqTtAaZz0-9\s,.\-e]*$/.test(value);
-  if (attr === "points") return /^[0-9\s,.-]*$/.test(value);
+  if (attr === "d")
+    return /^[MmLlHhVvCcSsQqTtAaZz0-9 \t\r\n,.\-e]*$/.test(value);
+  if (attr === "points") return /^[0-9 \t\r\n,.-]*$/.test(value);
   if (attr === "fill" || attr === "stroke") {
     const url = URL_ID.exec(value);
     if (url) refs.push(url[1]);
@@ -100,7 +101,7 @@ function valueOk(el, attr, value, refs) {
 }
 
 const TAG =
-  /<(\/?)([A-Za-z][\w:.-]*)((?:\s+[A-Za-z][\w:.-]*="[^"<>]*")*)\s*(\/?)>/y;
+  /<(\/?)([A-Za-z][\w:.-]*)((?:[ \t\r\n]+[A-Za-z][\w:.-]*="[^"<>]*")*)[ \t\r\n]*(\/?)>/y;
 const ATTR = /([A-Za-z][\w:.-]*)="([^"]*)"/g;
 
 /** One line per violation of the closed list, each naming the file. */
@@ -118,7 +119,7 @@ export function svgViolations(name, text) {
   let pos = 0;
   while (pos < text.length) {
     const rest = text.slice(pos);
-    const space = /^\s+/.exec(rest);
+    const space = /^[ \t\r\n]+/.exec(rest);
     if (space) {
       pos += space[0].length;
       continue;

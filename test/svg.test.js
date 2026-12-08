@@ -174,6 +174,61 @@ const cases = [
     [`attribute points on <polygon> ${OUT}`],
   ],
   [
+    "five-digit hex colour",
+    wrap('<rect fill="#abcde"/>'),
+    [`attribute fill on <rect> ${OUT}`],
+  ],
+  [
+    "seven-digit hex colour",
+    wrap('<rect fill="#abcdef0"/>'),
+    [`attribute fill on <rect> ${OUT}`],
+  ],
+  [
+    "non-hex colour",
+    wrap('<rect fill="#xyz"/>'),
+    [`attribute fill on <rect> ${OUT}`],
+  ],
+  [
+    "colour keyword on stroke",
+    wrap('<rect stroke="red"/>'),
+    [`attribute stroke on <rect> ${OUT}`],
+  ],
+  [
+    "colour keyword on stop-color",
+    wrap('<stop stop-color="red"/>'),
+    [`attribute stop-color on <stop> ${OUT}`],
+  ],
+  [
+    "url with a space",
+    wrap('<rect fill="url( #a)"/>'),
+    [`attribute fill on <rect> ${OUT}`],
+  ],
+  [
+    "non-breaking space between attributes",
+    wrap('<rect\u00a0x="1"/>'),
+    [`malformed tag near ${JSON.stringify('<rect\u00a0x="1"/></svg>')}`],
+  ],
+  [
+    "non-breaking space between tags",
+    wrap("\u00a0<g/>"),
+    ["text between tags"],
+  ],
+  [
+    "non-breaking space in a path",
+    wrap('<path d="M0\u00a00"/>'),
+    [`attribute d on <path> ${OUT}`],
+  ],
+  [
+    "non-breaking space in points",
+    wrap('<polygon points="0,0\u00a01"/>'),
+    [`attribute points on <polygon> ${OUT}`],
+  ],
+  [
+    "non-breaking space in viewBox",
+    '<svg viewBox="0\u00a00 4 4"></svg>',
+    [`attribute viewBox on <svg> ${OUT}`],
+  ],
+  [
     "bad enum",
     wrap('<rect fill-rule="x"/>'),
     [`attribute fill-rule on <rect> ${OUT}`],
@@ -235,7 +290,7 @@ const cases = [
 ];
 
 test("each refused case is refused with exactly its lines, naming the file", () => {
-  assert.equal(cases.length, 43);
+  assert.equal(cases.length, 54);
   for (const [label, text, lines] of cases)
     assert.deepEqual(
       svgViolations(f, text),
