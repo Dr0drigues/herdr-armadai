@@ -677,7 +677,10 @@ test("no ship image has a pennant: the mast carries no polygon at its top", () =
   const ships = Object.entries(readMod()).filter(([n]) => /\/ship-/.test(n));
   assert.equal(ships.length, 16);
   for (const [name, text] of ships)
-    assert.ok(!/<polygon points="25,\d/.test(text), `${name}: pennant`);
+    assert.ok(
+      !/<polygon points="(?:25,\d|16\.6,9 )/.test(text),
+      `${name}: pennant`,
+    );
 });
 
 test("a red on a non-flag ship, or a flag-up ship without its red sail or its exclamation mark, is refused with its file", () => {
