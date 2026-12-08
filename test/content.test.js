@@ -88,6 +88,109 @@ function guardViolations(name, source) {
   return out;
 }
 
+/** The texts the pirate theme owns (Q12): they are written in labels.js and nowhere else. */
+export const THEMED_TEXTS = [
+  "Fleet",
+  "at anchor",
+  "under sail",
+  "flag up",
+  "needs you",
+  "in port",
+  "Chart",
+  "Cannons",
+  "fuse lit",
+  "fuse out",
+  "Hold",
+  "context",
+  "loot",
+];
+
+/** Names of other works and of the reference mod: none may appear (criterion 19, list validated as is). */
+export const FORBIDDEN_NAMES = [
+  "herdr-middle-earth",
+  "middle-earth",
+  "middle earth",
+  "joaovitorwoliveira",
+  "tolkien",
+  "hobbit",
+  "mordor",
+  "gandalf",
+  "frodo",
+  "sauron",
+  "lotr",
+  "pirates of the caribbean",
+  "jack sparrow",
+  "black pearl",
+  "davy jones",
+  "barbossa",
+  "one piece",
+  "luffy",
+  "straw hat",
+  "monkey island",
+  "guybrush",
+  "lechuck",
+  "sea of thieves",
+  "captain hook",
+  "peter pan",
+  "assassin's creed",
+  "black sails",
+];
+
+/** Comments blanked (same length). shortcut: a `//` inside a string blanks the rest of its line; fine for these files. */
+const blankComments = (source) =>
+  source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (c) =>
+    c.replace(/[^\n]/g, " "),
+  );
+
+/** String literals of a source (single, double, backtick); a `${}` with its own backtick is not followed. */
+const stringLiterals = (code) =>
+  code.match(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g) ??
+  [];
+
+/** The mod's own modules: frames.js and armadai-chart.js stay pure (no clock, only mod imports). */
+const PURE_FILES = ["frames.js", "armadai-chart.js"];
+
+/** Timers (criterion 15), themed texts (criterion 20) and the purity of the two drawing modules. */
+export function themeViolations(name, raw) {
+  const out = [];
+  const code = blankComments(raw);
+  const timers = name === "main.js" ? code.replace(TIMER_FORM, "") : code;
+  for (const api of ["setInterval", "setTimeout"])
+    if (new RegExp(`\\b${api}\\b`).test(code))
+      out.push(`${name}: forbidden ${api}`);
+  if (/\btimer\b/.test(timers))
+    out.push(
+      `${name}: timer other than cx.timer.every(REFRESH_MS, or cx.timer.every(CLAUDE_MS, in main.js`,
+    );
+  if (PURE_FILES.includes(name)) {
+    if (/\b(?:Date|performance)\b/.test(code))
+      out.push(`${name}: reads the clock`);
+    for (const m of code.matchAll(
+      /\b(?:import|export)\b[^;]*?\bfrom\s*"([^"]*)"|\bimport\s*"([^"]*)"/g,
+    )) {
+      const from = m[1] ?? m[2];
+      if (!from.startsWith("./")) out.push(`${name}: imports ${from}`);
+    }
+  }
+  if (name !== "labels.js" && !name.endsWith(".svg"))
+    for (const lit of stringLiterals(code))
+      for (const t of THEMED_TEXTS)
+        if (new RegExp(`(?<!\\w)${t}(?!\\w)`).test(lit))
+          out.push(`${name}: themed text "${t}" outside labels.js`);
+  return out;
+}
+
+/** One line per forbidden name in any file, README and CHANGELOG included, case ignored. */
+export function nameListViolations(files) {
+  return Object.entries(files).flatMap(([name, text]) =>
+    FORBIDDEN_NAMES.filter((n) => text.toLowerCase().includes(n)).map(
+      (n) => `${name}: forbidden name "${n}"`,
+    ),
+  );
+}
+
+const TIMER_FORM = /\bcx\.timer\.every\((?:REFRESH_MS|CLAUDE_MS),/g;
+
 /** @param {Record<string, string>} files name -> text. Returns one line per violation, naming the file. */
 export function violations(files) {
   const out = [];
@@ -102,6 +205,7 @@ export function violations(files) {
             .replace(READ_PATH, "")
         : raw;
     if (name.endsWith(".svg")) out.push(...svgViolations(name, raw));
+    out.push(...themeViolations(name, raw));
     for (const [re, label] of FORBIDDEN) {
       if (re.test(text)) out.push(`${name}: forbidden ${label}`);
     }
@@ -416,6 +520,166 @@ test("the mod folder is read and holds the core files", () => {
 test("the mod folder has no violation", () => {
   assert.deepEqual(violations(readMod()), []);
   assert.deepEqual(formViolations(readMod()), []);
+});
+
+const TIMER_LINE =
+  "cx.timer.every(REFRESH_MS, or cx.timer.every(CLAUDE_MS, in main.js";
+const timerMsg = (name) => `${name}: timer other than ${TIMER_LINE}`;
+
+test("main.js keeps its two refresh timers; comments about timers are not code", () => {
+  const src = [
+    "// a timer of 90 ms would setInterval, never setTimeout",
+    "cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));",
+    "if (x) cx.timer.every(CLAUDE_MS, (cx) => this.refreshClaude(cx));",
+    "const now = Date.now();",
+  ].join("\n");
+  assert.deepEqual(themeViolations("main.js", src), []);
+});
+
+test("a timer other than the two refresh forms is refused, in main.js and everywhere else", () => {
+  const forms = [
+    "cx.timer.every(90, (cx) => cx.notify());",
+    "cx.timer.after(REFRESH_MS, f);",
+    "cx.timer.every(REFRESH_MS * 2, f);",
+    "const { timer } = cx;",
+  ];
+  for (const f of forms)
+    assert.deepEqual(themeViolations("main.js", f), [timerMsg("main.js")], f);
+  for (const file of ["frames.js", "armadai-chart.js", "labels.js"])
+    assert.deepEqual(
+      themeViolations(file, "cx.timer.every(90, (cx) => cx.notify());"),
+      [timerMsg(file)],
+      file,
+    );
+  // The two allowed forms are allowed in main.js only.
+  assert.deepEqual(
+    themeViolations("metrics.js", "cx.timer.every(REFRESH_MS, f);"),
+    [timerMsg("metrics.js")],
+  );
+});
+
+test("setInterval and setTimeout are refused in every file", () => {
+  for (const file of ["main.js", "frames.js", "metrics.js"]) {
+    assert.deepEqual(themeViolations(file, "setInterval(f, 5);"), [
+      `${file}: forbidden setInterval`,
+    ]);
+    assert.deepEqual(themeViolations(file, "setTimeout(f, 5);"), [
+      `${file}: forbidden setTimeout`,
+    ]);
+  }
+});
+
+test("frames.js and armadai-chart.js read no clock and import only from the mod", () => {
+  for (const file of PURE_FILES) {
+    assert.deepEqual(themeViolations(file, "const t = Date.now();"), [
+      `${file}: reads the clock`,
+    ]);
+    assert.deepEqual(themeViolations(file, "const t = performance.now();"), [
+      `${file}: reads the clock`,
+    ]);
+    for (const [src, from] of [
+      ['import { x } from "node:fs";', "node:fs"],
+      ['import x from "herdr";', "herdr"],
+      ['import "gpui-kit";', "gpui-kit"],
+      ['import {\n  a,\n  b,\n} from "../x.js";', "../x.js"],
+      ['export { a } from "node:path";', "node:path"],
+    ])
+      assert.deepEqual(
+        themeViolations(file, src),
+        [`${file}: imports ${from}`],
+        src,
+      );
+    assert.deepEqual(
+      themeViolations(file, 'import { a } from "./labels.js";\n// Date.now()'),
+      [],
+    );
+  }
+  // main.js reads the clock (the real one does), so the rule is not for it.
+  assert.deepEqual(themeViolations("main.js", "const n = Date.now();"), []);
+});
+
+test("each themed text, as a literal, is refused outside labels.js", () => {
+  assert.equal(THEMED_TEXTS.length, 13);
+  for (const t of THEMED_TEXTS)
+    for (const src of [
+      `x("${t}");`,
+      `x('${t}');`,
+      `x(\`a \${b} ${t}\`);`,
+      `const k = "${t} and more";`,
+    ])
+      assert.deepEqual(
+        themeViolations("main.js", src),
+        [`main.js: themed text "${t}" outside labels.js`],
+        src,
+      );
+});
+
+test("themed texts are allowed in labels.js, comments and images, and only as whole words", () => {
+  assert.deepEqual(
+    themeViolations("labels.js", 'export const A = "Fleet";'),
+    [],
+  );
+  assert.deepEqual(
+    themeViolations("main.js", '// Fleet at anchor, say "Fleet"\n/* "loot" */'),
+    [],
+  );
+  assert.deepEqual(themeViolations("light/a.svg", '<svg fill="loot"/>'), []);
+  for (const src of [
+    'x("Fleets");',
+    'x("hold");',
+    'x("Holder");',
+    'x("contextual");',
+  ])
+    assert.deepEqual(themeViolations("main.js", src), [], src);
+});
+
+test("the pure modules and the timers are checked by the folder rules", () => {
+  const out = violations({
+    "frames.js": "const a = setInterval(f, 1);\nDate.now();",
+  });
+  assert.deepEqual(out, [
+    "frames.js: forbidden setInterval",
+    "frames.js: reads the clock",
+  ]);
+});
+
+test("every forbidden name is refused in a README, whatever its case, naming the file", () => {
+  assert.equal(FORBIDDEN_NAMES.length, 27);
+  for (const n of FORBIDDEN_NAMES)
+    for (const text of [
+      n,
+      n.toUpperCase(),
+      `a ${n[0].toUpperCase()}${n.slice(1)} b`,
+    ]) {
+      const own = nameListViolations({ "README.md": text }).filter((l) =>
+        l.endsWith(`"${n}"`),
+      );
+      assert.deepEqual(own, [`README.md: forbidden name "${n}"`], text);
+    }
+});
+
+test("a forbidden name in an image id or in the README is named with its file", () => {
+  assert.deepEqual(
+    nameListViolations({
+      "light/ship.svg": '<svg ><linearGradient id="gandalf"/></svg>',
+      "README.md": "The Black Pearl sails.",
+      "labels.js": "pirate ship anchor flag treasure jolly roger",
+    }),
+    [
+      'light/ship.svg: forbidden name "gandalf"',
+      'README.md: forbidden name "black pearl"',
+    ],
+  );
+});
+
+test("the mod folder, README and CHANGELOG hold no forbidden name", () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  const files = {
+    ...readMod(),
+    "README.md": read("README.md"),
+    "CHANGELOG.md": read("CHANGELOG.md"),
+  };
+  assert.deepEqual(nameListViolations(files), []);
 });
 
 const cases = [
