@@ -18,6 +18,7 @@ const { default: ModView } = await import("../mods/armadai/main.js");
 /** The `.loop` properties of one render with these agents and these live commands. */
 async function loops(statuses, commands = [], state = "live") {
   globalThis.__loops = [];
+  globalThis.__calls = undefined;
   globalThis.__host = {
     home: "/home/u",
     agents: () =>
@@ -47,6 +48,7 @@ async function loops(statuses, commands = [], state = "live") {
     notify() {},
   };
   const view = new ModView();
+  globalThis.__lastView = view;
   view.init({}, cx);
   globalThis.__loops = [];
   view.render();
@@ -59,17 +61,21 @@ test("idle, done and unknown ships run no loop", async () => {
   assert.deepEqual(await loops([]), []);
 });
 
-test("a blocked ship fades only; a working ship pitches, fades and has waves", async () => {
-  assert.deepEqual(await loops(["blocked"]), ["opacity"]);
-  assert.deepEqual(await loops(["working"]), ["left", "top", "opacity"]);
+test("a blocked ship is still; a working ship pitches and has waves, no fade", async () => {
+  assert.deepEqual(await loops(["blocked"]), []);
+  assert.deepEqual(await loops(["working"]), ["top", "left"]);
 });
 
 test("each ship asks for its own loops, side by side", async () => {
   assert.deepEqual(await loops(["idle", "working", "blocked", "done"]), [
+    "top",
+    "left",
+  ]);
+  assert.deepEqual(await loops(["working", "working"]), [
+    "top",
     "left",
     "top",
-    "opacity",
-    "opacity",
+    "left",
   ]);
 });
 
@@ -79,4 +85,32 @@ test("a running command keeps its spark pulsing, whatever the ships do", async (
 
 test("a finished command has no spark, so no loop", async () => {
   assert.deepEqual(await loops(["idle"], ["c0"], "exited"), []);
+});
+
+test("no ship has a reserved lane: widths and indents are the ship box's, working or not", async () => {
+  await loops(["working"]);
+  globalThis.__calls = [];
+  const view = globalThis.__lastView;
+  assert.ok(view);
+  view.render();
+  const calls = globalThis.__calls;
+  const widths = new Set(calls.filter(([k]) => k === "w").map(([, v]) => v));
+  // 36: the ship box, its picture and the waves strip; 56 was the old lane (waves lane + ship).
+  assert.ok(widths.has(36));
+  assert.ok(!widths.has(56));
+  assert.ok(!calls.some(([k]) => k === "justify_end"));
+  // The waves are a strip inside the ship's box, drawn from its top-left corner like the ship.
+  assert.deepEqual(calls.filter(([k]) => k === "overflow_hidden").length, 1);
+  globalThis.__calls = undefined;
+  await loops(["blocked"]);
+  globalThis.__calls = [];
+  globalThis.__lastView.render();
+  assert.deepEqual(
+    globalThis.__calls.filter(([k]) => k === "pl"),
+    [["pl", 44]],
+  );
+  assert.ok(
+    !globalThis.__calls.some(([k]) => k === "overflow_hidden"),
+    "a blocked ship has no waves",
+  );
 });

@@ -1,5 +1,6 @@
 // Test double of "gpui-kit" and "gpui-base" that records: `.when` honours its condition and every `.loop(prop)`
-// is pushed to globalThis.__loops, so a test can say which animations a render asks for.
+// is pushed to globalThis.__loops, so a test can say which animations a render asks for. Any other call is
+// pushed to globalThis.__calls (when a test sets it) as [name, ...args], so a test can read the layout.
 const builder = () =>
   new Proxy(() => {}, {
     get: (_t, k) => {
@@ -13,7 +14,10 @@ const builder = () =>
           globalThis.__loops.push(prop);
           return builder();
         };
-      return () => builder();
+      return (...args) => {
+        globalThis.__calls?.push([k, ...args]);
+        return builder();
+      };
     },
     apply: () => builder(),
   });

@@ -6,17 +6,12 @@ import { chartFrames } from "../mods/armadai/armadai-chart.js";
 import {
   ANIM,
   asset,
-  DRIFT_FULL_MS,
-  DRIFT_MAX_PX,
-  drift,
   fuseFrames,
   ICONS,
   MOTION,
   SHIPS,
   shipFrames,
   shipMotion,
-  TRAIL_MIN_PX,
-  trailWidth,
 } from "../mods/armadai/frames.js";
 
 const MOD = new URL("../mods/armadai/", import.meta.url);
@@ -90,35 +85,17 @@ test("every file the frames name exists in both modes", () => {
   });
 });
 
-test("drift is 0 at the start, grows to its bound and stays there", () => {
-  assert.equal(drift(0), 0);
-  assert.equal(drift(null), 0);
-  assert.equal(drift(-5), 0);
-  assert.equal(drift(DRIFT_FULL_MS / 2), DRIFT_MAX_PX / 2);
-  assert.equal(drift(DRIFT_FULL_MS), DRIFT_MAX_PX);
-  assert.equal(drift(DRIFT_FULL_MS * 2), DRIFT_MAX_PX);
-});
-
 test("each loop period is at least Herdr's minimum of 100 ms", () => {
-  assert.deepEqual(Object.keys(ANIM), ["fade", "bob", "waves", "spark"]);
+  assert.deepEqual(Object.keys(ANIM), ["bob", "waves", "spark"]);
   for (const [name, ms] of Object.entries(ANIM))
     assert.ok(ms >= 100, `${name}: ${ms}`);
 });
 
-test("the waves show from the first render: at least TRAIL_MIN_PX, then the drift, never wider than the lane allows", () => {
-  assert.ok(TRAIL_MIN_PX >= 8 && TRAIL_MIN_PX < DRIFT_MAX_PX);
-  assert.equal(trailWidth(0), TRAIL_MIN_PX);
-  assert.equal(trailWidth(null), TRAIL_MIN_PX);
-  assert.equal(trailWidth(30000), TRAIL_MIN_PX);
-  assert.equal(trailWidth(DRIFT_FULL_MS), DRIFT_MAX_PX);
-  assert.equal(trailWidth(DRIFT_FULL_MS * 2), DRIFT_MAX_PX);
-});
-
-test("only a working ship (fade, bob, waves) and a blocked one (fade) move", () => {
+test("only a working ship (pitch, waves) moves; a blocked one is still, its red sail says it", () => {
   assert.deepEqual(MOTION, {
     idle: [],
-    working: ["fade", "bob", "waves"],
-    blocked: ["fade"],
+    working: ["bob", "waves"],
+    blocked: [],
     done: [],
   });
   for (const status of STATUSES)

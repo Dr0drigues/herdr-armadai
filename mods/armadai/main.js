@@ -22,12 +22,10 @@ import { MOD_NAME } from "./armadai-name.js";
 import {
   ANIM,
   asset,
-  DRIFT_MAX_PX,
   fuseFrames,
   ICONS,
   shipFrames,
   shipMotion,
-  trailWidth,
 } from "./frames.js";
 import {
   agents,
@@ -80,13 +78,17 @@ const SHIP_W = 36;
 const SHIP_H = 24;
 const BOB_PX = 2;
 const CHART_PX = 20;
-const WAVES_BOX_PX = 20;
 const CANNON_PX = 24;
 const SPARK_PX = 12;
 const ICON_PX = 14;
-const WAVES_PX = 24;
-// Every ship sits at the right edge of this lane, so the ships line up whatever the waves do.
-const LANE_PX = DRIFT_MAX_PX + SHIP_W;
+// The waves of a working ship are a strip under its hull, inside its own box: one 2x tile whose
+// wavelength (32 px) is the slide, so the loop is seamless. The strip shows only the rows that are
+// still sea under the hull.
+const WAVES_STRIP_TOP = 21;
+const WAVES_STRIP_H = 5;
+const WAVES_TILE_PX = 64;
+const WAVES_TILE_TOP = -45;
+const SLIDE_PX = 32;
 
 /** A full-color image of the mod, at the size of its viewBox ratio. */
 const picture = (file, w, h) =>
@@ -336,7 +338,25 @@ export default class ModView extends View {
     return div().truncate().text_color(t.dim).child(text);
   }
 
-  /** The ship of an agent in a fixed-size relative box; both images and the pitch live inside it. */
+  /** The waves under a working ship's hull: a clipped strip of the box, the tile slides inside it. */
+  waves(dark) {
+    return div()
+      .absolute()
+      .top(WAVES_STRIP_TOP)
+      .left(0)
+      .w(SHIP_W)
+      .h(WAVES_STRIP_H)
+      .overflow_hidden()
+      .child(
+        picture(asset(ICONS.waves, dark), WAVES_TILE_PX, WAVES_TILE_PX)
+          .absolute()
+          .top(WAVES_TILE_TOP)
+          .left(0)
+          .loop("left", { from: -SLIDE_PX, to: 0, period: ANIM.waves }),
+      );
+  }
+
+  /** The ship of an agent in a fixed-size relative box; the image, the pitch and the waves live inside it. */
   shipBox(status, dark) {
     const box = div()
       .relative()
@@ -346,57 +366,20 @@ export default class ModView extends View {
     const frames = shipFrames(status, dark);
     if (frames === null) return box;
     const motion = shipMotion(status);
-    return box.child(
-      div()
-        .absolute()
-        .top(0)
-        .left(0)
-        .w(SHIP_W)
-        .h(SHIP_H)
-        .when(motion.includes("bob"), (el) =>
-          el.loop("top", { from: 0, to: BOB_PX, period: ANIM.bob }),
-        )
-        .child(picture(frames[0], SHIP_W, SHIP_H).absolute().top(0).left(0))
-        .when(motion.includes("fade"), (el) =>
-          el.child(
-            picture(frames[1], SHIP_W, SHIP_H)
-              .absolute()
-              .top(0)
-              .left(0)
-              .loop("opacity", { from: 0, to: 1, period: ANIM.fade }),
-          ),
-        ),
-    );
-  }
-
-  /** Waves to the left of a working ship, at least TRAIL_MIN_PX wide, then as wide as the drift; the waves slide inside a clip. */
-  trail(inStateMs, dark) {
-    return div()
-      .relative()
-      .flex_none()
-      .overflow_hidden()
-      .w(trailWidth(inStateMs))
-      .h(WAVES_BOX_PX)
+    return box
       .child(
-        picture(asset(ICONS.waves, dark), WAVES_PX, WAVES_PX)
+        div()
           .absolute()
-          .top(-2)
+          .top(0)
           .left(0)
-          .loop("left", { from: -4, to: 0, period: ANIM.waves }),
-      );
-  }
-
-  /** The waves (working only) and the ship of a row, in a lane of fixed width with the ship at its right edge. */
-  lane(a, dark) {
-    return h_flex()
-      .flex_none()
-      .justify_end()
-      .items_center()
-      .w(LANE_PX)
-      .when(shipMotion(a.status).includes("waves"), (el) =>
-        el.child(this.trail(a.inStateMs, dark)),
+          .w(SHIP_W)
+          .h(SHIP_H)
+          .when(motion.includes("bob"), (el) =>
+            el.loop("top", { from: 0, to: BOB_PX, period: ANIM.bob }),
+          )
+          .child(picture(frames[0], SHIP_W, SHIP_H).absolute().top(0).left(0)),
       )
-      .child(this.shipBox(a.status, dark));
+      .when(motion.includes("waves"), (el) => el.child(this.waves(dark)));
   }
 
   agentRow(t, a, dark) {
@@ -411,7 +394,7 @@ export default class ModView extends View {
         h_flex()
           .gap(8)
           .items_center()
-          .child(this.lane(a, dark))
+          .child(this.shipBox(a.status, dark))
           .child(
             div().flex_1().truncate().text_color(t.foreground).child(a.name),
           )
@@ -440,7 +423,7 @@ export default class ModView extends View {
       .when(a.status === "blocked", (el) =>
         el.child(
           div()
-            .pl(LANE_PX + 8)
+            .pl(SHIP_W + 8)
             .text_color(t.blocked)
             .child(NEEDS_YOU),
         ),

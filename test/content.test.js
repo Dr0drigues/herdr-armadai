@@ -167,7 +167,7 @@ export function themeViolations(name, raw) {
     if (/\bsvg\s*\(/.test(code)) out.push(`${name}: svg() call, use image()`);
     // Only the periods of ANIM are played (CPU bound, Q16).
     for (const m of code.matchAll(/\.loop\(([^)]*)\)/g))
-      if (!/\bperiod:\s*ANIM\.(?:fade|bob|waves|spark)\s*\}/.test(m[1]))
+      if (!/\bperiod:\s*ANIM\.(?:bob|waves|spark)\s*\}/.test(m[1]))
         out.push(`${name}: loop period not ANIM.<key>: ${m[0].slice(0, 50)}`);
     // `.loop` with ANIM periods is the only animation (Q16).
     for (const m of code.matchAll(/\.(spin|transition|frames)\s*\(/g))
@@ -641,15 +641,21 @@ function isStrongRed(hex) {
   return sat >= 0.5 && (hue <= 15 || hue >= 345);
 }
 
-/** One line per ship image that is not flag-up yet holds a strong red, or per flag-up one that lacks the pennant red. */
+/** The hanging sail of the flag-up ships: the one polygon that must be red (no ship has a pennant any more). */
+const FLAG_SAIL = 'points="16,10 32,10 30,15.5 18,19.5" fill="';
+
+/** One line per ship image that is not flag-up yet holds a strong red, or per flag-up one whose hanging sail is not red with a white "!". */
 export function redViolations(files) {
   const out = [];
   for (const [name, text] of Object.entries(files)) {
     const m = /^(light|dark)\/ship-(\w+)-\d\.svg$/.exec(name);
     if (!m) continue;
     const low = text.toLowerCase();
-    const has = low.includes(NEEDS_YOU_RED[m[1] === "light" ? 0 : 1]);
-    if (m[2] === "flag" && !has) out.push(`${name}: no red pennant`);
+    const red = NEEDS_YOU_RED[m[1] === "light" ? 0 : 1];
+    if (m[2] === "flag" && !low.includes(`${FLAG_SAIL}${red}"`))
+      out.push(`${name}: no red sail`);
+    if (m[2] === "flag" && (low.match(/fill="#ffffff"/g) ?? []).length < 2)
+      out.push(`${name}: no white "!" on the sail`);
     const colours = [
       ...low.matchAll(
         /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})(?![0-9a-f])/g,
@@ -667,13 +673,22 @@ test("only the flag-up ships hold the 'needs you' red", () => {
   assert.deepEqual(redViolations(files), []);
 });
 
-test("a red on a non-flag ship, or none on a flag-up ship, is refused with its file", () => {
+test("no ship image has a pennant: the mast carries no polygon at its top", () => {
+  const ships = Object.entries(readMod()).filter(([n]) => /\/ship-/.test(n));
+  assert.equal(ships.length, 16);
+  for (const [name, text] of ships)
+    assert.ok(!/<polygon points="25,\d/.test(text), `${name}: pennant`);
+});
+
+test("a red on a non-flag ship, or a flag-up ship without its red sail or its exclamation mark, is refused with its file", () => {
   assert.deepEqual(
     redViolations({
       "light/ship-anchor-1.svg": '<polygon fill="#d93a40"/>',
       "dark/ship-flag-1.svg": '<polygon fill="#f5b83d"/>',
+      "light/ship-flag-1.svg": `<polygon ${FLAG_SAIL}#d93a40"/><rect fill="#ffffff"/>`,
       "dark/ship-sail-2.svg": '<circle fill="#FF5A60"/>',
-      "light/ship-flag-2.svg": '<polygon fill="#d93a40"/>',
+      "light/ship-flag-2.svg": `<polygon ${FLAG_SAIL}#d93a40"/><rect fill="#ffffff"/><rect fill="#ffffff"/>`,
+      "dark/ship-flag-2.svg": `<polygon ${FLAG_SAIL}#ff5a60"/><rect fill="#ffffff"/><rect fill="#ffffff"/>`,
       "light/ship-port-1.svg": '<polygon fill="#d93a41"/>',
       "dark/ship-port-2.svg": '<polygon fill="#d34"/>',
       "light/ship-port-2.svg": '<polygon fill="#8b5a2b"/>',
@@ -683,7 +698,9 @@ test("a red on a non-flag ship, or none on a flag-up ship, is refused with its f
     }),
     [
       "light/ship-anchor-1.svg: red on a ship that does not need you",
-      "dark/ship-flag-1.svg: no red pennant",
+      "dark/ship-flag-1.svg: no red sail",
+      'dark/ship-flag-1.svg: no white "!" on the sail',
+      'light/ship-flag-1.svg: no white "!" on the sail',
       "dark/ship-sail-2.svg: red on a ship that does not need you",
       "light/ship-port-1.svg: red on a ship that does not need you",
       "dark/ship-port-2.svg: red on a ship that does not need you",

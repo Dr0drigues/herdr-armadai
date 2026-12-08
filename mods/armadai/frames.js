@@ -7,11 +7,11 @@ export const SHIPS = {
   blocked: "flag",
   done: "port",
 };
-/** The motions of a ship by status: only a ship that works or waits moves, so a panel with none runs no `.loop` (Q20). */
+/** The motions of a ship by status: only a working ship moves (pitch, waves under its hull); a blocked one is still, its red sail says it, so a panel with none runs no `.loop` (Q20). */
 export const MOTION = {
   idle: Object.freeze([]),
-  working: Object.freeze(["fade", "bob", "waves"]),
-  blocked: Object.freeze(["fade"]),
+  working: Object.freeze(["bob", "waves"]),
+  blocked: Object.freeze([]),
   done: Object.freeze([]),
 };
 
@@ -21,12 +21,7 @@ export function shipMotion(status) {
 }
 
 /** Loop periods in ms. The only animations the views play (CPU bound, Q16); Herdr's minimum is 100. */
-export const ANIM = { fade: 1600, bob: 2400, waves: 3000, spark: 800 };
-/** A working ship drifts up to DRIFT_MAX_PX, which it reaches after DRIFT_FULL_MS in the state. */
-export const DRIFT_MAX_PX = 20;
-export const DRIFT_FULL_MS = 600000;
-/** The waves show at least this wide from the first render of a working ship, so they are never a 0 px clip. */
-export const TRAIL_MIN_PX = 12;
+export const ANIM = { bob: 2400, waves: 3000, spark: 800 };
 /** The single-image files by role. */
 export const ICONS = {
   gauge: "gauge.svg",
@@ -51,15 +46,4 @@ export function fuseFrames(running, dark) {
     cannon: asset("cannon.svg", dark),
     spark: running ? asset("spark.svg", dark) : null,
   };
-}
-
-/** How far a working ship has drifted: 0 at 0 ms, DRIFT_MAX_PX from DRIFT_FULL_MS on, null -> 0. */
-export function drift(inStateMs) {
-  if (inStateMs == null) return 0;
-  return DRIFT_MAX_PX * Math.min(1, Math.max(0, inStateMs) / DRIFT_FULL_MS);
-}
-
-/** The width of the waves to the left of a working ship: TRAIL_MIN_PX at first, then the drift once it is wider. */
-export function trailWidth(inStateMs) {
-  return Math.max(TRAIL_MIN_PX, drift(inStateMs));
 }
