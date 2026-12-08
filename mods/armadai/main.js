@@ -83,8 +83,8 @@ const SPARK_PX = 12;
 const ICON_PX = 14;
 // The waves of a working ship are a strip under its hull, inside its own box. A 2x tile (64 px)
 // swings to and fro behind it by SLIDE_PX; it covers the 36 px strip at both ends only while
-// SLIDE_PX <= 64 - 36 = 28 (a wavelength is 32 px, so 16 is half of one). The strip shows only
-// the rows that are still sea under the hull.
+// SLIDE_PX <= 64 - 36 = 28 (a wavelength is 32 px, so 16 is half of one). The strip starts at the
+// hull's lower edge at rest; at full pitch (BOB_PX) the hull overlaps its top by about 1.25 px.
 const WAVES_STRIP_TOP = 21;
 const WAVES_STRIP_H = 5;
 const WAVES_TILE_PX = 64;
