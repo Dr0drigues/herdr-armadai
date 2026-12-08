@@ -31,6 +31,7 @@ const agent = (over) => ({
   since: 4000,
   title: "title-1",
   pane_name: null,
+  tab_name: "tab-1",
   program: { name: "Claude Code" },
   ...over,
 });
@@ -150,9 +151,45 @@ test("only agents whose program key is claude run Claude Code", () => {
   );
 });
 
+test("an agent without pane name or title is named after its tab", () => {
+  const { agents } = snapshot({
+    agents: [
+      agent({
+        address: "t6",
+        pane_name: null,
+        title: "",
+        tab_name: "trial-sail",
+      }),
+    ],
+    terminals: [],
+    panes: [],
+    now: 9000,
+  });
+  assert.equal(agents[0].name, "trial-sail");
+});
+
+test("the title comes before the tab name, the pane name before both", () => {
+  const { agents } = snapshot({
+    agents: [
+      agent({ address: "t7", title: "titled", tab_name: "tab-x" }),
+      agent({
+        address: "t8",
+        pane_name: "named",
+        title: "titled",
+        tab_name: "tab-x",
+      }),
+    ],
+    terminals: [],
+    panes: [],
+    now: 9000,
+  });
+  assert.equal(agents[0].name, "titled");
+  assert.equal(agents[1].name, "named");
+});
+
 test("an empty title falls back to the address", () => {
   const { agents } = snapshot({
-    agents: [agent({ address: "t5", pane_name: "", title: "" })],
+    agents: [agent({ address: "t5", pane_name: "", title: "", tab_name: "" })],
     terminals: [],
     panes: [],
     now: 9000,
