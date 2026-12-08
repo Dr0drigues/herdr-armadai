@@ -71,6 +71,10 @@ test("not JSON, a wrong type or a failing command give an error, never a throw",
   const doc = JSON.parse(example);
   doc.runs = "x";
   assert.ok("error" in parseFlowStatus(JSON.stringify(doc)));
+  // A wrong type on a leaf: only the type check itself can reject it.
+  const leaf = JSON.parse(example);
+  leaf.runs[0].loops[0].times = "2";
+  assert.ok("error" in parseFlowStatus(JSON.stringify(leaf)));
   const failing = async () => ({
     code: 1,
     stdout: "",
