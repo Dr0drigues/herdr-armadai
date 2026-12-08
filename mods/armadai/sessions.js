@@ -16,15 +16,15 @@ export function transcriptPath(configDir, cwd, sessionId) {
  * The session of a terminal, by the pid of its foreground process: `{sessionId, cwd, version}` or
  * `{none: "absent"}`. There is no fallback by cwd: no pid match, no session.
  * @param {string} address
- * @param {{get: (address: string) => Promise<string|null>, read: (pid: number) => Promise<string|null>}} io
- *   `get` gives the JSON text that describes the terminal, `read` the text of the session file of a pid.
+ * @param {{get: (address: string) => Promise<string|null>, readSession: (pid: number) => Promise<string|null>}} io
+ *   `get` gives the JSON text that describes the terminal, `readSession` the text of the session file of a pid.
  */
-export async function sessionFor(address, { get, read }) {
+export async function sessionFor(address, { get, readSession }) {
   const absent = { none: "absent" };
   try {
     const pid = JSON.parse((await get(address)) ?? "null")?.foreground?.pid;
     if (!Number.isInteger(pid) || pid <= 0) return absent;
-    const s = JSON.parse((await read(pid)) ?? "null");
+    const s = JSON.parse((await readSession(pid)) ?? "null");
     if (s?.pid !== pid) return absent;
     if (typeof s.sessionId !== "string" || !/^[\w-]+$/.test(s.sessionId))
       return absent;
@@ -43,8 +43,11 @@ export async function sessionFor(address, { get, read }) {
  * Token metrics of a terminal's Claude Code session, or `{none: "absent"}`.
  * @param {{tail: (path: string) => Promise<string|null>}} io `tail` gives the last 4 MiB of a file
  */
-export async function metricsFor(address, { get, read, tail, configDir }) {
-  const s = await sessionFor(address, { get, read });
+export async function metricsFor(
+  address,
+  { get, readSession, tail, configDir },
+) {
+  const s = await sessionFor(address, { get, readSession });
   if (s.none) return s;
   const text = await tail(transcriptPath(configDir, s.cwd, s.sessionId)).catch(
     () => null,

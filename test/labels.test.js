@@ -79,6 +79,7 @@ test("section names and the absent value are the words of Q4", () => {
     agents: "Agents",
     commands: "Long commands",
     metrics: "Metrics",
+    flows: "Flows",
   });
   assert.equal(ABSENT, "—");
   assert.equal(CLOSE, "Close");

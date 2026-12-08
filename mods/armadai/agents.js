@@ -12,6 +12,7 @@ function cwdByPane(panes) {
 export function snapshot({ agents, terminals, panes, now }) {
   const cwds = cwdByPane(panes);
   const agentSet = new Set(agents.map((a) => a.address));
+  const labelsOf = new Map(terminals.map((t) => [t.address, t.labels ?? {}]));
   const rows = agents.map((a) => ({
     address: a.address,
     name: a.pane_name || a.title || a.address,
@@ -21,6 +22,7 @@ export function snapshot({ agents, terminals, panes, now }) {
     programName: a.program?.name ?? null,
     programKey: a.program?.key ?? null,
     cwd: cwds.get(a.pane) ?? null,
+    labels: labelsOf.get(a.address) ?? {},
   }));
   // A command is a terminal with a parent that agents() does not list (measured with herdr-app 0.1.20).
   const commands = terminals

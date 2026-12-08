@@ -1,0 +1,39 @@
+name: Contract
+
+# Does the copy of armadai's contract still equal the one in armadai's latest release?
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare contract/ with the latest armadai release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag=$(gh release list --repo Dr0drigues/armadai --limit 1 --json tagName --jq '.[0].tagName')
+          if [ -z "$tag" ]; then
+            echo "::warning::armadai has no release yet, nothing to compare"
+            exit 0
+          fi
+          base="https://raw.githubusercontent.com/Dr0drigues/armadai/${tag}/contracts/herdr-armadai"
+          status=0
+          for f in contract.json flow-status.example.json; do
+            if ! curl -fsSL "${base}/${f}" -o "upstream-${f}"; then
+              echo "::warning::armadai ${tag} does not have contracts/herdr-armadai/${f} yet, nothing to compare"
+              continue
+            fi
+            if ! diff -u "contract/${f}" "upstream-${f}"; then
+              echo "::error::contract/${f} differs from the one of armadai ${tag}"
+              status=1
+            fi
+          done
+          exit "$status"

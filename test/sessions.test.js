@@ -24,11 +24,11 @@ const session = (o) => async () =>
 
 test("the session is the one of the foreground pid", async () => {
   let asked = null;
-  const read = async (pid) => {
+  const readSession = async (pid) => {
     asked = pid;
     return session({})();
   };
-  assert.deepEqual(await sessionFor("t1", { get: get(4242), read }), {
+  assert.deepEqual(await sessionFor("t1", { get: get(4242), readSession }), {
     sessionId: "abc-123",
     cwd: "/w/p",
     version: "9.9.9",
@@ -40,42 +40,45 @@ test("no session when the foreground pid is missing, unreadable, or not the file
   const absent = { none: "absent" };
   const ok = session({});
   assert.deepEqual(
-    await sessionFor("t1", { get: get(undefined), read: ok }),
+    await sessionFor("t1", { get: get(undefined), readSession: ok }),
     absent,
   );
   assert.deepEqual(
-    await sessionFor("t1", { get: get("4242"), read: ok }),
+    await sessionFor("t1", { get: get("4242"), readSession: ok }),
     absent,
   );
   // A bare integer in `foreground` is not the shape hc returns.
   assert.deepEqual(
     await sessionFor("t1", {
       get: async () => JSON.stringify({ foreground: 4242 }),
-      read: ok,
+      readSession: ok,
     }),
     absent,
   );
   assert.deepEqual(
-    await sessionFor("t1", { get: get(4242), read: async () => null }),
+    await sessionFor("t1", { get: get(4242), readSession: async () => null }),
     absent,
   );
   assert.deepEqual(
-    await sessionFor("t1", { get: get(4242), read: async () => "{" }),
-    absent,
-  );
-  assert.deepEqual(
-    await sessionFor("t1", { get: get(4242), read: session({ pid: 7 }) }),
+    await sessionFor("t1", { get: get(4242), readSession: async () => "{" }),
     absent,
   );
   assert.deepEqual(
     await sessionFor("t1", {
       get: get(4242),
-      read: session({ sessionId: "../x" }),
+      readSession: session({ pid: 7 }),
     }),
     absent,
   );
   assert.deepEqual(
-    await sessionFor("t1", { get: async () => "not json", read: ok }),
+    await sessionFor("t1", {
+      get: get(4242),
+      readSession: session({ sessionId: "../x" }),
+    }),
+    absent,
+  );
+  assert.deepEqual(
+    await sessionFor("t1", { get: async () => "not json", readSession: ok }),
     absent,
   );
 });
@@ -107,7 +110,7 @@ test("metrics come from the tail of the transcript of the session", async () => 
   };
   const r = await metricsFor("t1", {
     get: get(4242),
-    read: session({}),
+    readSession: session({}),
     tail,
     configDir: "/h/.claude",
   });
@@ -123,7 +126,7 @@ test("no tail output means absent, and no tail is read without a session", async
     called = true;
     return null;
   };
-  const io = { read: session({}), tail, configDir: "/h/.claude" };
+  const io = { readSession: session({}), tail, configDir: "/h/.claude" };
   assert.deepEqual(await metricsFor("t1", { ...io, get: get(4242) }), {
     none: "absent",
   });
