@@ -11,6 +11,7 @@ export {
   props,
   readTextFile,
   run,
+  settings,
   terminals,
   theme,
   watchFolder,
