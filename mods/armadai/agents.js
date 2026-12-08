@@ -6,14 +6,21 @@ function cwdByPane(panes) {
 }
 
 /**
- * The row's name, as Herdr's own sidebar shows it: the pane name, else the tab name. `title` is the
+ * The row's name, as Herdr's own sidebar shows it: the pane name, else the tab name (prefixed by its space name). `title` is the
  * terminal's own title, which is its id for a plain terminal (measured in the M4.4 trial), so it only
  * comes after the tab name; a tab named after its program (`Claude Code`) tells nothing, the title then does.
  */
 function rowName(a) {
   const tab = a.tab_name && a.tab_name !== a.program?.name ? a.tab_name : null;
   const title = a.title && a.title !== a.address ? a.title : null;
-  return a.pane_name || tab || title || a.tab_name || a.address;
+  if (a.pane_name) return a.pane_name;
+  if (tab) return spaced(a, tab);
+  return title || (a.tab_name ? spaced(a, a.tab_name) : a.address);
+}
+
+/** A name that comes from the tab reads `<space> / <tab>`: a tab alone ("1") tells nothing. */
+function spaced(a, tabName) {
+  return a.space_name ? `${a.space_name} / ${tabName}` : tabName;
 }
 
 /**

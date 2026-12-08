@@ -208,6 +208,36 @@ test("a tab named after its program tells nothing: the title is used, never the 
   assert.equal(agents[1].name, "Claude Code");
 });
 
+test("a name that comes from the tab reads `<space> / <tab>` (real AgentInfo shape: space_name, tab_name); a pane name or a title does not", () => {
+  const real = (over) =>
+    agent({
+      address: "t1",
+      space: "s1",
+      space_name: "armadai",
+      tab: "tb1",
+      tab_index: 0,
+      tab_name: "1",
+      ...over,
+    });
+  const { agents } = snapshot({
+    agents: [
+      real({}),
+      real({ pane_name: "reviewer" }),
+      real({ tab_name: "Claude Code", title: "fix-login" }),
+      real({ tab_name: "Claude Code", title: "t1" }),
+      real({ space_name: "", tab_name: "7" }),
+      real({ space_name: undefined, tab_name: "8" }),
+    ],
+    terminals: [],
+    panes: [],
+    now: 9000,
+  });
+  assert.deepEqual(
+    agents.map((a) => a.name),
+    ["armadai / 1", "reviewer", "fix-login", "armadai / Claude Code", "7", "8"],
+  );
+});
+
 test("an empty title falls back to the address", () => {
   const { agents } = snapshot({
     agents: [agent({ address: "t5", pane_name: "", title: "", tab_name: "" })],
