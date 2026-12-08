@@ -31,6 +31,12 @@ While Herdr's window is hidden, the layer runs nothing and watches nothing.
 
 An agent working in a git worktree that has no `.armadai` folder of its own shows no badge and no flows: in this version, the layer does not follow a worktree back to its main checkout.
 
+## Look
+
+The images are drawn from scratch for this mod and are under its MIT license; none is copied from, traced from or based on another mod, an artist's work or a franchise.
+
+The ships move with Herdr's native animations, which stop when the panel is not shown. They cannot be turned off in this version: no reduced-motion setting that a mod can read was found in Herdr's documentation, and the mod has no settings. Each ship keeps its state word and a still first image that tells its state apart.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
