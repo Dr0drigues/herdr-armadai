@@ -562,7 +562,6 @@ export const IMAGE_TITLES = {
   "chest.svg": "Loot",
   "chart.svg": "Chart",
   "chart-mark.svg": "Mark on the chart",
-  "port.svg": "Port",
 };
 
 /** One line per image of light/ and dark/ whose title is not the validated one, or whose file is not in the table. */
@@ -586,8 +585,8 @@ export function titleViolations(files) {
   return out;
 }
 
-test("the 16 image titles are the validated ones, the same in light/ and dark/", () => {
-  assert.equal(Object.keys(IMAGE_TITLES).length, 16);
+test("the 15 image titles are the validated ones, the same in light/ and dark/", () => {
+  assert.equal(Object.keys(IMAGE_TITLES).length, 15);
   assert.deepEqual(titleViolations(readMod()), []);
 });
 

@@ -79,7 +79,7 @@ test("every file the frames name exists in both modes", () => {
       fuseFrames(true, dark).spark,
       ...Object.values(chartFrames(dark)),
     ];
-    assert.equal(files.length, 4 + 2 + 2);
+    assert.equal(files.length, 3 + 2 + 2);
     for (const f of files) assert.ok(exists(f), f);
   }
   assert.deepEqual(chartFrames(true), {

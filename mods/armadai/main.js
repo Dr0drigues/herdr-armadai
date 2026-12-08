@@ -78,12 +78,14 @@ const LINES_PX = 120;
 const SHIP_W = 36;
 const SHIP_H = 24;
 const BOB_PX = 2;
-const PORT_PX = 20;
+const CHART_PX = 20;
+const WAVES_BOX_PX = 20;
 const CANNON_PX = 24;
 const SPARK_PX = 12;
 const ICON_PX = 14;
 const WAVES_PX = 24;
-const LANE_PX = PORT_PX + DRIFT_MAX_PX + SHIP_W;
+// Every ship sits at the right edge of this lane, so the ships line up whatever the waves do.
+const LANE_PX = DRIFT_MAX_PX + SHIP_W;
 
 /** A full-color image of the mod, at the size of its viewBox ratio. */
 const picture = (file, w, h) =>
@@ -325,7 +327,7 @@ export default class ModView extends View {
     return h_flex()
       .gap(6)
       .items_center()
-      .child(picture(chartFrames(dark).chart, PORT_PX, PORT_PX))
+      .child(picture(chartFrames(dark).chart, CHART_PX, CHART_PX))
       .child(this.heading(t, SECTIONS.flows));
   }
 
@@ -361,14 +363,14 @@ export default class ModView extends View {
     );
   }
 
-  /** Waves between the port and a working ship, at least TRAIL_MIN_PX wide, then as wide as the drift; the waves slide inside a clip. */
+  /** Waves to the left of a working ship, at least TRAIL_MIN_PX wide, then as wide as the drift; the waves slide inside a clip. */
   trail(inStateMs, dark) {
     return div()
       .relative()
       .flex_none()
       .overflow_hidden()
       .w(trailWidth(inStateMs))
-      .h(PORT_PX)
+      .h(WAVES_BOX_PX)
       .child(
         picture(asset(ICONS.waves, dark), WAVES_PX, WAVES_PX)
           .absolute()
@@ -378,19 +380,16 @@ export default class ModView extends View {
       );
   }
 
-  /** Port, drift and ship of a row, in a lane of fixed width so that the names line up. */
+  /** The waves (working only) and the ship of a row, in a lane of fixed width with the ship at its right edge. */
   lane(a, dark) {
-    const working = a.status === "working";
     return h_flex()
       .flex_none()
+      .justify_end()
       .items_center()
       .w(LANE_PX)
-      .child(
-        working
-          ? picture(asset(ICONS.port, dark), PORT_PX, PORT_PX)
-          : div().flex_none().w(PORT_PX),
+      .when(a.status === "working", (el) =>
+        el.child(this.trail(a.inStateMs, dark)),
       )
-      .when(working, (el) => el.child(this.trail(a.inStateMs, dark)))
       .child(this.shipBox(a.status, dark));
   }
 

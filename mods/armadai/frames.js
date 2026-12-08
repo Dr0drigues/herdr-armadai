@@ -9,7 +9,7 @@ export const SHIPS = {
 };
 /** Loop periods in ms. The only animations the views play (CPU bound, Q16); Herdr's minimum is 100. */
 export const ANIM = { fade: 1600, bob: 2400, waves: 3000, spark: 800 };
-/** A working ship drifts from the port to DRIFT_MAX_PX, which it reaches after DRIFT_FULL_MS in the state. */
+/** A working ship drifts up to DRIFT_MAX_PX, which it reaches after DRIFT_FULL_MS in the state. */
 export const DRIFT_MAX_PX = 20;
 export const DRIFT_FULL_MS = 600000;
 /** The waves show at least this wide from the first render of a working ship, so they are never a 0 px clip. */
@@ -19,7 +19,6 @@ export const ICONS = {
   gauge: "gauge.svg",
   chest: "chest.svg",
   waves: "waves.svg",
-  port: "port.svg",
 };
 
 /** `light/<name>` or `dark/<name>`, relative to the mod's folder. */
@@ -41,13 +40,13 @@ export function fuseFrames(running, dark) {
   };
 }
 
-/** How far from port a working ship has drifted: 0 at 0 ms, DRIFT_MAX_PX from DRIFT_FULL_MS on, null -> 0. */
+/** How far a working ship has drifted: 0 at 0 ms, DRIFT_MAX_PX from DRIFT_FULL_MS on, null -> 0. */
 export function drift(inStateMs) {
   if (inStateMs == null) return 0;
   return DRIFT_MAX_PX * Math.min(1, Math.max(0, inStateMs) / DRIFT_FULL_MS);
 }
 
-/** The width of the waves between the port and a working ship: TRAIL_MIN_PX at first, then the drift once it is wider. */
+/** The width of the waves to the left of a working ship: TRAIL_MIN_PX at first, then the drift once it is wider. */
 export function trailWidth(inStateMs) {
   return Math.max(TRAIL_MIN_PX, drift(inStateMs));
 }
