@@ -32,7 +32,7 @@ async function loops(statuses, commands = [], state = "live") {
       commands.map((c) => ({
         address: c,
         parent: "a0",
-        state: "live",
+        state,
         labels: {},
       })),
     panes: () => [],
