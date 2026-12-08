@@ -4,7 +4,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { chartFrames } from "../mods/armadai/armadai-chart.js";
 import {
-  ANIM,
   asset,
   fuseFrames,
   ICONS,
@@ -70,12 +69,6 @@ test("every file the frames name exists in both modes", () => {
     chart: "dark/chart.svg",
     mark: "dark/chart-mark.svg",
   });
-});
-
-test("each loop period is at least Herdr's minimum of 100 ms", () => {
-  assert.deepEqual(Object.keys(ANIM), ["bob", "waves", "spark"]);
-  for (const [name, ms] of Object.entries(ANIM))
-    assert.ok(ms >= 100, `${name}: ${ms}`);
 });
 
 test("only a working ship (pitch, waves) moves; a blocked one is still, its red sail says it", () => {

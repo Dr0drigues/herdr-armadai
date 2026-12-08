@@ -1,4 +1,4 @@
-// Which `.loop` each state asks for, seen through a real init and render() of main.js on a recording double.
+// Which pose each state takes at each refresh (and that no `.loop` is asked), seen through a real init and render() of main.js on a recording double.
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
@@ -61,30 +61,85 @@ test("idle, done and unknown ships run no loop", async () => {
   assert.deepEqual(await loops([]), []);
 });
 
-test("a blocked ship is still; a working ship pitches and has waves, no fade", async () => {
-  assert.deepEqual(await loops(["blocked"]), []);
-  assert.deepEqual(await loops(["working"]), ["top", "left"]);
+test("no render ever asks for a .loop: the only motion is a pose that changes at each 3 s refresh", async () => {
+  for (const [statuses, commands] of [
+    [["idle", "working", "blocked", "done", "unknown"], ["c0"]],
+    [["working", "working"], []],
+  ]) {
+    assert.deepEqual(await loops(statuses, commands), []);
+    const view = globalThis.__lastView;
+    for (let i = 0; i < 3; i++) {
+      view.refresh({ spawn() {}, notify() {} });
+      globalThis.__loops = [];
+      view.render();
+      assert.deepEqual(globalThis.__loops, []);
+    }
+  }
 });
 
-test("each ship asks for its own loops, side by side", async () => {
-  assert.deepEqual(await loops(["idle", "working", "blocked", "done"]), [
-    "top",
-    "left",
-  ]);
-  assert.deepEqual(await loops(["working", "working"]), [
-    "top",
-    "left",
-    "top",
-    "left",
-  ]);
+/** The `top` and `left` a render sets on the first image whose file matches, and whether it is drawn. */
+function placeOf(c, re) {
+  const at = c.findIndex(([k, f]) => k === "image" && re.test(f));
+  if (at < 0) return null;
+  const rest = c.slice(at);
+  return {
+    top: rest.find(([k]) => k === "top")[1],
+    left: rest.find(([k]) => k === "left")[1],
+  };
+}
+
+/** The calls of a render after each of `n` refreshes, the first render being before any refresh. */
+async function poses(statuses, n, commands = [], state = "live") {
+  await loops(statuses, commands, state);
+  const view = globalThis.__lastView;
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    if (i > 0) view.refresh({ spawn() {}, notify() {} });
+    globalThis.__calls = [];
+    view.render();
+    out.push(globalThis.__calls);
+  }
+  globalThis.__calls = undefined;
+  return out;
+}
+
+test("a working ship's hull and waves take another position at each refresh, and come back", async () => {
+  const [a, b, c] = await poses(["working"], 2);
+  const hull = (x) => placeOf(x, /ship-sail/).top;
+  const waves = (x) => placeOf(x, /waves/).left;
+  assert.deepEqual([hull(a), hull(b), hull(c)], [0, BOB_PX, 0]);
+  assert.deepEqual([waves(a), waves(b), waves(c)], [0, -16, 0]);
 });
 
-test("a running command keeps its spark pulsing, whatever the ships do", async () => {
-  assert.deepEqual(await loops(["idle"], ["c0"]), ["opacity"]);
+test("idle, blocked and done ships do not change between refreshes", async () => {
+  const [a, b] = await poses(["idle", "blocked", "done"], 1);
+  // The calls hold the click closures, which differ by reference: compare their names and values only.
+  const plain = (x) =>
+    x
+      .filter(([k]) => k !== "child")
+      .map(([k, ...v]) => [
+        k,
+        ...v.filter((y) => typeof y !== "function" && typeof y !== "object"),
+      ]);
+  assert.deepEqual(plain(b), plain(a));
+  for (const re of [/ship-anchor/, /ship-flag/, /ship-port/]) {
+    assert.deepEqual(placeOf(a, re), { top: 0, left: 0 }, String(re));
+    assert.deepEqual(placeOf(b, re), { top: 0, left: 0 }, String(re));
+  }
+  assert.equal(placeOf(a, /waves/), null);
 });
 
-test("a finished command has no spark, so no loop", async () => {
-  assert.deepEqual(await loops(["idle"], ["c0"], "exited"), []);
+test("the spark of a running command alternates; a finished command never has one", async () => {
+  const runs = await poses(["idle"], 3, ["c0"]);
+  assert.deepEqual(
+    runs.map((x) => placeOf(x, /spark/) !== null),
+    [false, true, false, true],
+  );
+  const done = await poses(["idle"], 3, ["c0"], "exited");
+  assert.deepEqual(
+    done.map((x) => placeOf(x, /spark/) !== null),
+    [false, false, false, false],
+  );
 });
 
 /** The calls of one render of these statuses, in the evaluation order of the view. */
@@ -129,7 +184,7 @@ test("each status draws its own ship image, in the mode of the appearance", asyn
   );
 });
 
-test("the waves of a working ship are a strip inside its box, and they slide", async () => {
+test("the waves of a working ship are a strip inside its box, and they shift", async () => {
   const c = await calls(["working"]);
   const at = c.findIndex(([k]) => k === "overflow_hidden");
   assert.ok(at >= 5, "one clipped strip");
@@ -143,10 +198,12 @@ test("the waves of a working ship are a strip inside its box, and they slide", a
   assert.ok(strip.top + strip.h <= SHIP_H + BOB_PX, "inside the box height");
   assert.equal(strip.left, 0);
   assert.equal(strip.w, SHIP_W);
-  // The tile slides inside the strip and, swinging back and forth, always covers its whole width.
-  const slide = c.find(([k, p]) => k === "loop" && p === "left");
-  assert.ok(slide, "the waves slide");
-  const { from, to } = slide[2];
+  // The tile is shifted at each refresh and, at both of its positions, covers the whole width of the strip.
+  const [rest, shifted] = (await poses(["working"], 1)).map(
+    (x) => placeOf(x, /waves/).left,
+  );
+  const from = shifted;
+  const to = rest;
   assert.ok(Math.abs(from - to) > 0, "the waves move");
   const tile = c.find(([k, f]) => k === "image" && /waves/.test(f));
   assert.ok(tile);

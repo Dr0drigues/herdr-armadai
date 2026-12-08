@@ -19,14 +19,7 @@ import {
 } from "./armadai-flows.js";
 import { flowLines } from "./armadai-lines.js";
 import { MOD_NAME } from "./armadai-name.js";
-import {
-  ANIM,
-  asset,
-  fuseFrames,
-  ICONS,
-  shipImage,
-  shipMotion,
-} from "./frames.js";
+import { asset, fuseFrames, ICONS, shipImage, shipMotion } from "./frames.js";
 import {
   agents,
   checking,
@@ -73,7 +66,7 @@ const MAX_READS = 8;
 const LINES_PX = 120;
 // Sizes in px. A ship is 3:2 like its viewBox (48x32) and the other images 1:1 (32x32): any other
 // ratio would be shrunk with empty bands. The ship box keeps BOB_PX more than the image so that the
-// pitch is not clipped and pushes no neighbour.
+// pose is not clipped and pushes no neighbour.
 const SHIP_W = 36;
 const SHIP_H = 24;
 const BOB_PX = 2;
@@ -82,7 +75,7 @@ const CANNON_PX = 24;
 const SPARK_PX = 12;
 const ICON_PX = 14;
 // The waves of a working ship are a strip under its hull, inside its own box. A 2x tile (64 px)
-// swings to and fro behind it by SLIDE_PX; it covers the 36 px strip at both ends only while
+// is shifted by SLIDE_PX at each other refresh; it covers the 36 px strip at both ends only while
 // SLIDE_PX <= 64 - 36 = 28 (a wavelength is 32 px, so 16 is half of one). The strip starts at the
 // hull's lower edge at rest; at full pitch (BOB_PX) the hull overlaps its top by about 1.25 px.
 const WAVES_STRIP_TOP = 21;
@@ -112,6 +105,8 @@ export default class ModView extends View {
     this.claude = {};
     this.reading = false;
     this.clock = createStateClock();
+    // The only motion: a counter of the 3 s refreshes, whose parity is the pose of the ships and of the spark.
+    this.ticks = 0;
     // The layer's state: the project root of each cwd (read again when the view opens), the one binary
     // check, the last cycle, the pending watches and whether a cycle is running.
     this.roots = new Map();
@@ -245,6 +240,7 @@ export default class ModView extends View {
       this.roots.clear(); // the next cycle after the window shows again reads the projects afresh
       return;
     }
+    this.ticks += 1;
     if (props()?.role !== "lines") this.refreshLayer(cx);
     const targets = readTargets({
       role: props()?.role,
@@ -340,7 +336,7 @@ export default class ModView extends View {
   }
 
   /** The waves under a working ship's hull: a clipped strip of the box, the tile slides inside it. */
-  waves(dark) {
+  waves(dark, shifted) {
     return div()
       .absolute()
       .top(WAVES_STRIP_TOP)
@@ -352,13 +348,12 @@ export default class ModView extends View {
         picture(asset(ICONS.waves, dark), WAVES_TILE_PX, WAVES_TILE_PX)
           .absolute()
           .top(WAVES_TILE_TOP)
-          .left(0)
-          .loop("left", { from: -SLIDE_PX, to: 0, period: ANIM.waves }),
+          .left(shifted ? -SLIDE_PX : 0),
       );
   }
 
   /** The ship of an agent in a fixed-size relative box; the image, the pitch and the waves live inside it. */
-  shipBox(status, dark) {
+  shipBox(status, dark, odd) {
     const box = div()
       .relative()
       .flex_none()
@@ -375,15 +370,17 @@ export default class ModView extends View {
           .left(0)
           .w(SHIP_W)
           .h(SHIP_H)
-          .when(motion.includes("bob"), (el) =>
-            el.loop("top", { from: 0, to: BOB_PX, period: ANIM.bob }),
-          )
-          .child(picture(image, SHIP_W, SHIP_H).absolute().top(0).left(0)),
+          .child(
+            picture(image, SHIP_W, SHIP_H)
+              .absolute()
+              .top(motion.includes("bob") && odd ? BOB_PX : 0)
+              .left(0),
+          ),
       )
-      .when(motion.includes("waves"), (el) => el.child(this.waves(dark)));
+      .when(motion.includes("waves"), (el) => el.child(this.waves(dark, odd)));
   }
 
-  agentRow(t, a, dark) {
+  agentRow(t, a, dark, odd) {
     const flowStep = agentBadge(a, this.layer.byAgent);
     return v_flex()
       .id(`agent-${a.address}`)
@@ -395,7 +392,7 @@ export default class ModView extends View {
         h_flex()
           .gap(8)
           .items_center()
-          .child(this.shipBox(a.status, dark))
+          .child(this.shipBox(a.status, dark, odd))
           .child(
             div().flex_1().truncate().text_color(t.foreground).child(a.name),
           )
@@ -432,8 +429,8 @@ export default class ModView extends View {
   }
 
   /** The cannon of a command in a fixed-size relative box, with its spark while the command runs. */
-  cannonBox(running, dark) {
-    const { cannon, spark } = fuseFrames(running, dark);
+  cannonBox(running, dark, odd) {
+    const { cannon, spark } = fuseFrames(running && odd, dark);
     return div()
       .relative()
       .flex_none()
@@ -445,13 +442,12 @@ export default class ModView extends View {
           picture(spark, SPARK_PX, SPARK_PX)
             .absolute()
             .top(1)
-            .left(CANNON_PX - SPARK_PX)
-            .loop("opacity", { from: 0, to: 1, period: ANIM.spark }),
+            .left(CANNON_PX - SPARK_PX),
         ),
       );
   }
 
-  commandRow(t, c, now, dark) {
+  commandRow(t, c, now, dark, odd) {
     if (!this.firstSeen.has(c.address)) this.firstSeen.set(c.address, now);
     if (!c.running && !this.firstFinished.has(c.address))
       this.firstFinished.set(c.address, now);
@@ -472,7 +468,7 @@ export default class ModView extends View {
         h_flex()
           .gap(8)
           .items_center()
-          .child(this.cannonBox(c.running, dark))
+          .child(this.cannonBox(c.running, dark, odd))
           .child(
             div()
               .flex_1()
@@ -627,6 +623,7 @@ export default class ModView extends View {
     // Ticking here, not on a timer: render runs on every change of Herdr's live data, so a state
     // change is seen when it happens, and a hidden window leaves no gap to attribute.
     this.clock = tick(this.clock, rows, now);
+    const odd = this.ticks % 2 === 1;
     const none = (text) => this.muted(t, text);
     return v_flex()
       .id("root")
@@ -639,13 +636,13 @@ export default class ModView extends View {
       .child(this.heading(t, SECTIONS.agents))
       .children(
         rows.length
-          ? rows.map((a) => this.agentRow(t, a, dark))
+          ? rows.map((a) => this.agentRow(t, a, dark, odd))
           : [none(ABSENT)],
       )
       .child(this.heading(t, SECTIONS.commands))
       .children(
         commands.length
-          ? commands.map((c) => this.commandRow(t, c, now, dark))
+          ? commands.map((c) => this.commandRow(t, c, now, dark, odd))
           : [none(ABSENT)],
       )
       .child(this.heading(t, SECTIONS.metrics))

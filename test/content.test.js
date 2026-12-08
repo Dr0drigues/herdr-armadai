@@ -165,13 +165,11 @@ export function themeViolations(name, raw) {
   if (name.endsWith(".js")) {
     // Images are full-color (`image()`); `svg()` tints them with one color (M4.1, B).
     if (/\bsvg\s*\(/.test(code)) out.push(`${name}: svg() call, use image()`);
-    // Only the periods of ANIM are played (CPU bound, Q16).
-    for (const m of code.matchAll(/\.loop\(([^)]*)\)/g))
-      if (!/\bperiod:\s*ANIM\.(?:bob|waves|spark)\s*\}/.test(m[1]))
-        out.push(`${name}: loop period not ANIM.<key>: ${m[0].slice(0, 50)}`);
-    // `.loop` with ANIM periods is the only animation (Q16).
+    // No continuous animation: any `.loop` makes Herdr redraw the whole window (measured, M4.5 trial).
+    if (/\.loop\s*\(/.test(code))
+      out.push(`${name}: .loop( is forbidden, a pose changes at each refresh`);
     for (const m of code.matchAll(/\.(spin|transition|frames)\s*\(/g))
-      out.push(`${name}: animation .${m[1]}(, only .loop with ANIM periods`);
+      out.push(`${name}: animation .${m[1]}(, no native animation`);
   }
   if (PURE_FILES.includes(name)) {
     if (/\b(?:Date|performance)\b/.test(code))
@@ -681,19 +679,53 @@ test("only the flag-up ships hold the 'needs you' red", () => {
   assert.deepEqual(redViolations(files), []);
 });
 
-/** True when a polygon has a point at the top of the mast (y <= 4): that is where a pennant flew. */
+const attr = (tag, name) => {
+  const m = tag.match(new RegExp(`\\s${name}="([^"]*)"`));
+  return m ? m[1] : null;
+};
+const numbers = (text) => (text ?? "").match(/-?\d*\.?\d+/g)?.map(Number) ?? [];
+
+/** The top-most y of a drawn element (its geometry, not its stroke), or null when it draws nothing. */
+function topY(tag, name) {
+  const n = (a) => Number(attr(tag, a));
+  if (name === "rect") return n("y");
+  if (name === "circle") return n("cy") - n("r");
+  if (name === "ellipse") return n("cy") - n("ry");
+  if (name === "line") return Math.min(n("y1"), n("y2"));
+  if (name === "polygon" || name === "polyline")
+    return Math.min(...numbers(attr(tag, "points")).filter((_, i) => i % 2));
+  // A path with only M, L, Q, T and Z has x and y alternating; any other command: every number counts (strict).
+  const d = attr(tag, "d") ?? "";
+  const all = numbers(d);
+  return Math.min(
+    ...(/[^MLQTZ0-9.,\s-]/.test(d) ? all : all.filter((_, i) => i % 2)),
+  );
+}
+
+/** True when any drawn element, but the sky and the mast, has a point at the top of the image (y <= 4): that is where a pennant flew. */
 function hasPennant(text) {
-  for (const m of text.matchAll(/<polygon points="([^"]*)"/g)) {
-    const nums = m[1]
-      .split(/[\s,]+/)
-      .filter(Boolean)
-      .map(Number);
-    if (nums.some((v, i) => i % 2 === 1 && v <= 4)) return true;
+  for (const m of text.matchAll(
+    /<(rect|polygon|polyline|path|circle|ellipse|line)\b[^>]*>/g,
+  )) {
+    const [tag, name] = m;
+    const sky =
+      name === "rect" &&
+      attr(tag, "x") === "0" &&
+      attr(tag, "y") === "0" &&
+      attr(tag, "width") === "48" &&
+      attr(tag, "height") === "32";
+    const w = Number(attr(tag, "width"));
+    const mast =
+      name === "rect" &&
+      w <= 3 &&
+      Number(attr(tag, "height")) >= 12 &&
+      Math.abs(Number(attr(tag, "x")) + w / 2 - 24) <= 2;
+    if (!sky && !mast && topY(tag, name) <= 4) return true;
   }
   return false;
 }
 
-test("no ship image has a pennant: no polygon reaches the top of the mast", () => {
+test("no ship image has a pennant: nothing but the sky and the mast reaches the top", () => {
   const ships = Object.entries(readMod()).filter(([n]) => /\/ship-/.test(n));
   assert.equal(ships.length, 8);
   for (const [name, text] of ships)
@@ -704,7 +736,22 @@ test("no ship image has a pennant: no polygon reaches the top of the mast", () =
     "16.6,9 21,10.5 16.6,4",
   ])
     assert.ok(hasPennant(`<polygon points="${pts}" fill="#f00"/>`), pts);
-  assert.ok(!hasPennant('<polygon points="8,20 40,20 36,27 12,27"/>'));
+  for (const el of [
+    '<path d="M24 1 L30 2.5 L24 4Z" fill="#f00"/>',
+    '<path d="M24 4 Q28 2 30 4" fill="none" stroke="#f00"/>',
+    '<rect x="24" y="1" width="6" height="3" fill="#f00"/>',
+    '<rect x="30" y="4" width="2" height="17" fill="#f00"/>',
+    '<circle cx="30" cy="3" r="1.5" fill="#f00"/>',
+    '<line x1="24" y1="2" x2="30" y2="3" stroke="#f00"/>',
+  ])
+    assert.ok(hasPennant(el), el);
+  for (const el of [
+    '<polygon points="8,20 40,20 36,27 12,27"/>',
+    '<rect x="0" y="0" width="48" height="32" fill="#eaf3f9"/>',
+    '<rect x="23" y="3" width="2" height="18" fill="#6a4220"/>',
+    '<path d="M12 7 L36 7 Q38.5 12.5 35 18Z"/>',
+  ])
+    assert.ok(!hasPennant(el), el);
 });
 
 test("a red on a non-flag ship, or a flag-up ship without its red sail or its exclamation mark, is refused with its file", () => {
@@ -907,28 +954,25 @@ test("svg() is refused in a mod script, image() is not", () => {
   assert.deepEqual(themeViolations("main.js", "// svg(x) is tinted"), []);
 });
 
-test("a loop period must be an ANIM key", () => {
-  const ok = 'el.loop("top", { from: 0, to: 2, period: ANIM.bob });';
-  assert.deepEqual(themeViolations("main.js", ok), []);
+test(".loop is refused in any form, in main.js and in the other modules", () => {
+  const msg = (n) =>
+    `${n}: .loop( is forbidden, a pose changes at each refresh`;
   for (const bad of [
     'el.loop("top", { from: 0, to: 2, period: 2400 });',
-    'el.loop("top", { from: 0, to: 2, period: PERIOD });',
-    'el.loop("top", { from: 0, to: 2, period });',
-    'el.loop("top", { from: 0, to: 2, period: ANIM.slow });',
-    'el.loop("top", { from: 0, to: 2, period: ANIM.bob * 2 });',
     'el.loop("top", POLICY);',
-  ])
-    assert.equal(themeViolations("main.js", bad).length, 1, bad);
-  assert.deepEqual(
-    themeViolations("main.js", `${ok}\nel.loop("left", { period: 90 });`),
-    ['main.js: loop period not ANIM.<key>: .loop("left", { period: 90 })'],
-  );
+    'el\n  .loop ("top", p);',
+  ]) {
+    assert.deepEqual(themeViolations("main.js", bad), [msg("main.js")], bad);
+    assert.deepEqual(themeViolations("agents.js", bad), [msg("agents.js")]);
+  }
+  assert.deepEqual(themeViolations("main.js", "// el.loop(x) is gone"), []);
+  assert.deepEqual(themeViolations("main.js", "loops(); x.looped"), []);
 });
 
-test("only .loop animates: .spin(, .transition( and .frames( are refused", () => {
+test("no native animation: .spin(, .transition( and .frames( are refused", () => {
   for (const m of ["spin", "transition", "frames"])
     assert.deepEqual(themeViolations("main.js", `el.${m}(300);`), [
-      `main.js: animation .${m}(, only .loop with ANIM periods`,
+      `main.js: animation .${m}(, no native animation`,
     ]);
   assert.deepEqual(themeViolations("main.js", "// el.spin(300)"), []);
   assert.deepEqual(themeViolations("main.js", "frames(2); x.framesCount"), []);

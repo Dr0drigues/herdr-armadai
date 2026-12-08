@@ -7,7 +7,7 @@ export const SHIPS = {
   blocked: "flag",
   done: "port",
 };
-/** The motions of a ship by status: only a working ship moves (pitch, waves under its hull); a blocked one is still, its red sail says it, so a panel with none runs no `.loop` (Q20). */
+/** The motions of a ship by status: only a working ship moves (pitch, waves under its hull); a blocked one is still, its red sail says it, so a panel with none moves nothing (Q20); a moving ship changes pose at each 3 s refresh, there is no `.loop`. */
 export const MOTION = {
   idle: Object.freeze([]),
   working: Object.freeze(["bob", "waves"]),
@@ -20,8 +20,6 @@ export function shipMotion(status) {
   return Object.hasOwn(MOTION, status) ? MOTION[status] : [];
 }
 
-/** Loop periods in ms. The only animations the views play (CPU bound, Q16); Herdr's minimum is 100. */
-export const ANIM = { bob: 2400, waves: 3000, spark: 800 };
 /** The single-image files by role. */
 export const ICONS = {
   gauge: "gauge.svg",
