@@ -35,7 +35,7 @@ An agent working in a git worktree that has no `.armadai` folder of its own show
 
 The images are drawn from scratch for this mod and are under its MIT license; none is copied from, traced from or based on another mod, an artist's work or a franchise.
 
-Only a ship under sail (fade, pitch, waves) or with its flag up (fade) moves, and so does the spark of a running command; a ship at anchor or in port is still, so a panel with none of these runs no animation. The animations are Herdr's native ones, which stop when the panel is not shown. They cannot be turned off in this version: no reduced-motion setting that a mod can read was found in Herdr's documentation, and the mod has no settings. Each ship keeps its state word and a still first image that tells its state apart.
+Only a ship under sail moves (it pitches and waves slide under its hull), and so does the spark of a running command; a ship at anchor, in port or with its flag up is still (the flag-up ship says it needs you by its red hanging sail with a white "!"), so a panel with none of these runs no animation. The animations are Herdr's native ones, which stop when the panel is not shown. They cannot be turned off in this version: no reduced-motion setting that a mod can read was found in Herdr's documentation, and the mod has no settings. Each ship keeps its state word and a still image that tells its state apart.
 
 ## License
 
