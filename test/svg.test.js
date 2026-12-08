@@ -423,7 +423,7 @@ test("a plain title is accepted as the first child, with room before it", () => 
     raw("\n  <title>Ship at anchor</title>\n  <rect/>"),
     titleOf("Ship, flag up-high"),
     titleOf(longest),
-    titleOf("Ship with flag up, needs you, second frame"),
+    titleOf("Ship with flag up, needs you"),
     titleOf("A"),
   ])
     assert.deepEqual(svgViolations(f, text), [], text);

@@ -11,7 +11,7 @@ export const panes = () => h().panes();
 export const props = () => ({});
 export const readTextFile = (...a) => h().readTextFile(...a);
 export const run = () => {};
-export const settings = () => ({ dark: false });
+export const settings = () => ({ dark: globalThis.__dark === true });
 export const terminals = () => h().terminals();
 export const theme = () => ({});
 export const watchFolder = (...a) => h().watchFolder(...a);

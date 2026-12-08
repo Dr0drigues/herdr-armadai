@@ -715,6 +715,18 @@ test("a red on a non-flag ship, or a flag-up ship without its red sail or its ex
   );
 });
 
+test("a flag-up ship with the red anywhere but on the hanging sail has no red sail", () => {
+  const hull = (red) =>
+    `<polygon points="8,20 40,20 36,27 12,27" fill="${red}"/><rect fill="#ffffff"/><rect fill="#ffffff"/>`;
+  assert.deepEqual(
+    redViolations({
+      "light/ship-flag.svg": hull("#d93a40"),
+      "dark/ship-flag.svg": hull("#ff5a60"),
+    }),
+    ["light/ship-flag.svg: no red sail", "dark/ship-flag.svg: no red sail"],
+  );
+});
+
 test("an unvalidated, missing or differing image title is refused with its file", () => {
   const img = (t) => `<svg xmlns="x"><title>${t}</title></svg>`;
   const files = (light, dark) => ({

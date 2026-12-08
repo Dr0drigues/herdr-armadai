@@ -87,6 +87,74 @@ test("a finished command has no spark, so no loop", async () => {
   assert.deepEqual(await loops(["idle"], ["c0"], "exited"), []);
 });
 
+/** The calls of one render of these statuses, in the evaluation order of the view. */
+async function calls(statuses, dark = false) {
+  await loops(statuses);
+  globalThis.__dark = dark;
+  globalThis.__calls = [];
+  globalThis.__lastView.render();
+  const out = globalThis.__calls;
+  globalThis.__calls = undefined;
+  globalThis.__dark = false;
+  return out;
+}
+
+const SHIP_W = 36;
+const SHIP_H = 24;
+const BOB_PX = 2;
+
+test("each status draws its own ship image, in the mode of the appearance", async () => {
+  const want = {
+    idle: "anchor",
+    working: "sail",
+    blocked: "flag",
+    done: "port",
+  };
+  for (const dark of [false, true])
+    for (const [status, ship] of Object.entries(want)) {
+      const files = (await calls([status], dark))
+        .filter(([k, f]) => k === "image" && /\/ship-/.test(f))
+        .map(([, f]) => f);
+      assert.deepEqual(
+        files,
+        [`mods/armadai/${dark ? "dark" : "light"}/ship-${ship}.svg`],
+        `${status} dark=${dark}`,
+      );
+    }
+  assert.deepEqual(
+    (await calls(["unknown"])).filter(
+      ([k, f]) => k === "image" && /ship-/.test(f),
+    ),
+    [],
+  );
+});
+
+test("the waves of a working ship are a strip inside its box, and they slide", async () => {
+  const c = await calls(["working"]);
+  const at = c.findIndex(([k]) => k === "overflow_hidden");
+  assert.ok(at >= 5, "one clipped strip");
+  // The strip's chain is evaluated just before its overflow_hidden: absolute, top, left, w, h.
+  const strip = Object.fromEntries(
+    c.slice(at - 5, at).map(([k, ...v]) => [k, v[0]]),
+  );
+  assert.deepEqual(Object.keys(strip), ["absolute", "top", "left", "w", "h"]);
+  assert.ok(strip.top >= 0, `top ${strip.top}`);
+  assert.ok(strip.top + strip.h <= SHIP_H + BOB_PX, "inside the box height");
+  assert.equal(strip.left, 0);
+  assert.equal(strip.w, SHIP_W);
+  // The tile slides inside the strip and, swinging back and forth, always covers its whole width.
+  const slide = c.find(([k, p]) => k === "loop" && p === "left");
+  assert.ok(slide, "the waves slide");
+  const { from, to } = slide[2];
+  assert.ok(Math.abs(from - to) > 0, "the waves move");
+  const tile = c.find(([k, f]) => k === "image" && /waves/.test(f));
+  assert.ok(tile);
+  const tileW = c.slice(c.indexOf(tile)).find(([k]) => k === "w")[1];
+  assert.ok(Math.min(from, to) <= 0 && Math.max(from, to) <= 0);
+  assert.ok(tileW + Math.min(from, to) >= SHIP_W, "no gap on the right");
+  assert.ok(Math.max(from, to) <= 0, "no gap on the left");
+});
+
 test("no ship has a reserved lane: widths and indents are the ship box's, working or not", async () => {
   await loops(["working"]);
   globalThis.__calls = [];
