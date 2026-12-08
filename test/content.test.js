@@ -982,7 +982,7 @@ export function nameViolations(files) {
     .replace(EXEC_ARMADAI, "")
     .replace(READ_PATH, "")
     .replace(
-      /import \{(?:(?!armadai)[^}])*\} from "\.\/armadai-(?:detect|flows|lines)\.js";?/gi,
+      /import \{(?:(?!armadai)[^}])*\} from "\.\/armadai-(?:detect|flows|lines|chart)\.js";?/gi,
       "",
     );
   if (/armadai/i.test(rest))
@@ -1020,6 +1020,14 @@ test("nameViolations refuses a name written in main.js and a missing constant", 
       nameViolations({ "armadai-name.js": name, "main.js": `${imp}${bad}` }),
       ["main.js: names armadai outside the MOD_NAME import"],
     );
+  // The imports of the layer modules (the chart images included) are not a second place for the name.
+  const layer = ["detect", "flows", "lines", "chart"]
+    .map((m) => `import { x } from "./armadai-${m}.js";\n`)
+    .join("");
+  assert.deepEqual(
+    nameViolations({ "armadai-name.js": name, "main.js": imp + layer }),
+    [],
+  );
   assert.deepEqual(nameViolations({ "main.js": imp }), [
     'armadai-name.js: must define MOD_NAME = "armadai" on one line',
   ]);
