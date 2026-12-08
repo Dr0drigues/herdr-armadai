@@ -1,5 +1,4 @@
 // Pure: which image each view shows, and how far a working ship has drifted. No clock, no host import.
-import { LOOT } from "./labels.js";
 
 /** The ship of each Herdr status; a status with no ship (`unknown`) draws none. */
 export const SHIPS = {
@@ -13,10 +12,12 @@ export const ANIM = { fade: 1600, bob: 2400, waves: 3000, spark: 800 };
 /** A working ship drifts from the port to DRIFT_MAX_PX, which it reaches after DRIFT_FULL_MS in the state. */
 export const DRIFT_MAX_PX = 20;
 export const DRIFT_FULL_MS = 600000;
-/** The single-image files by role. The loot name comes from labels.js, which alone holds that word. */
+/** The waves show at least this wide from the first render of a working ship, so they are never a 0 px clip. */
+export const TRAIL_MIN_PX = 12;
+/** The single-image files by role. */
 export const ICONS = {
   gauge: "gauge.svg",
-  loot: `${LOOT}.svg`,
+  chest: "chest.svg",
   waves: "waves.svg",
   port: "port.svg",
 };
@@ -44,4 +45,9 @@ export function fuseFrames(running, dark) {
 export function drift(inStateMs) {
   if (inStateMs == null) return 0;
   return DRIFT_MAX_PX * Math.min(1, Math.max(0, inStateMs) / DRIFT_FULL_MS);
+}
+
+/** The width of the waves between the port and a working ship: TRAIL_MIN_PX at first, then the drift once it is wider. */
+export function trailWidth(inStateMs) {
+  return Math.max(TRAIL_MIN_PX, drift(inStateMs));
 }

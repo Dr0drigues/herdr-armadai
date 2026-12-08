@@ -13,6 +13,8 @@ import {
   ICONS,
   SHIPS,
   shipFrames,
+  TRAIL_MIN_PX,
+  trailWidth,
 } from "../mods/armadai/frames.js";
 
 const MOD = new URL("../mods/armadai/", import.meta.url);
@@ -99,4 +101,13 @@ test("each loop period is at least Herdr's minimum of 100 ms", () => {
   assert.deepEqual(Object.keys(ANIM), ["fade", "bob", "waves", "spark"]);
   for (const [name, ms] of Object.entries(ANIM))
     assert.ok(ms >= 100, `${name}: ${ms}`);
+});
+
+test("the waves show from the first render: at least TRAIL_MIN_PX, then the drift, never wider than the lane allows", () => {
+  assert.ok(TRAIL_MIN_PX >= 8 && TRAIL_MIN_PX < DRIFT_MAX_PX);
+  assert.equal(trailWidth(0), TRAIL_MIN_PX);
+  assert.equal(trailWidth(null), TRAIL_MIN_PX);
+  assert.equal(trailWidth(30000), TRAIL_MIN_PX);
+  assert.equal(trailWidth(DRIFT_FULL_MS), DRIFT_MAX_PX);
+  assert.equal(trailWidth(DRIFT_FULL_MS * 2), DRIFT_MAX_PX);
 });

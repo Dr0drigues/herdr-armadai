@@ -23,10 +23,10 @@ import {
   ANIM,
   asset,
   DRIFT_MAX_PX,
-  drift,
   fuseFrames,
   ICONS,
   shipFrames,
+  trailWidth,
 } from "./frames.js";
 import {
   agents,
@@ -356,13 +356,13 @@ export default class ModView extends View {
     );
   }
 
-  /** Waves between the port and a working ship, as wide as the drift; the waves slide inside a clip. */
+  /** Waves between the port and a working ship, at least TRAIL_MIN_PX wide, then as wide as the drift; the waves slide inside a clip. */
   trail(inStateMs, dark) {
     return div()
       .relative()
       .flex_none()
       .overflow_hidden()
-      .w(drift(inStateMs))
+      .w(trailWidth(inStateMs))
       .h(PORT_PX)
       .child(
         picture(asset(ICONS.waves, dark), WAVES_PX, WAVES_PX)
@@ -451,7 +451,7 @@ export default class ModView extends View {
           picture(spark, SPARK_PX, SPARK_PX)
             .absolute()
             .top(1)
-            .left(14)
+            .left(CANNON_PX - SPARK_PX)
             .loop("opacity", { from: 0, to: 1, period: ANIM.spark }),
         ),
       );
@@ -525,7 +525,7 @@ export default class ModView extends View {
             .gap(4)
             .items_center()
             .child(picture(asset(ICONS.gauge, dark), ICON_PX, ICON_PX))
-            .child(picture(asset(ICONS.loot, dark), ICON_PX, ICON_PX))
+            .child(picture(asset(ICONS.chest, dark), ICON_PX, ICON_PX))
             .child(text.flex_1().child(line));
         }),
       );
