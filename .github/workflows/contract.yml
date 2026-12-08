@@ -25,14 +25,15 @@ jobs:
             exit 0
           fi
           base="https://raw.githubusercontent.com/Dr0drigues/armadai/${tag}/contracts/herdr-armadai"
+          status=0
           for f in contract.json flow-status.example.json; do
             if ! curl -fsSL "${base}/${f}" -o "upstream-${f}"; then
               echo "::warning::armadai ${tag} does not have contracts/herdr-armadai/${f} yet, nothing to compare"
-              exit 0
+              continue
             fi
             if ! diff -u "contract/${f}" "upstream-${f}"; then
               echo "::error::contract/${f} differs from the one of armadai ${tag}"
-              exit 1
+              status=1
             fi
           done
-          echo "contract/ equals the contract files of armadai ${tag}"
+          exit "$status"
