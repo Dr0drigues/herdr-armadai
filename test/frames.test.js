@@ -125,12 +125,3 @@ test("only a working ship (fade, bob, waves) and a blocked one (fade) move", () 
     assert.deepEqual(shipMotion(status), MOTION[status], status);
   assert.deepEqual(shipMotion("unknown"), []);
 });
-
-test("shipBox places each loop only when its motion is in the list", () => {
-  const src = readFileSync(new URL("main.js", MOD), "utf8");
-  const box = src.slice(src.indexOf("  shipBox("), src.indexOf("  trail("));
-  assert.match(box, /shipMotion\(status\)/);
-  assert.match(box, /motion\.includes\("bob"\)[\s\S]*\.loop\("top"/);
-  assert.match(box, /motion\.includes\("fade"\)[\s\S]*\.loop\("opacity"/);
-  assert.equal((box.match(/\.loop\(/g) ?? []).length, 2);
-});

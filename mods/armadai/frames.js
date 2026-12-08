@@ -9,10 +9,10 @@ export const SHIPS = {
 };
 /** The motions of a ship by status: only a ship that works or waits moves, so a panel with none runs no `.loop` (Q20). */
 export const MOTION = {
-  idle: [],
-  working: ["fade", "bob", "waves"],
-  blocked: ["fade"],
-  done: [],
+  idle: Object.freeze([]),
+  working: Object.freeze(["fade", "bob", "waves"]),
+  blocked: Object.freeze(["fade"]),
+  done: Object.freeze([]),
 };
 
 /** The motions of a ship in this status; `[]` for an unknown status. */

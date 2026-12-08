@@ -393,7 +393,7 @@ export default class ModView extends View {
       .justify_end()
       .items_center()
       .w(LANE_PX)
-      .when(a.status === "working", (el) =>
+      .when(shipMotion(a.status).includes("waves"), (el) =>
         el.child(this.trail(a.inStateMs, dark)),
       )
       .child(this.shipBox(a.status, dark));
