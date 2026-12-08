@@ -360,6 +360,16 @@ test("every entry of the mod folder is a plain file the checks read", () => {
   assert.deepEqual(entryViolations(readEntries()), []);
 });
 
+test("the real mod has at least one image in light/ and in dark/", () => {
+  for (const dir of THEME_DIRS)
+    assert.ok(
+      readEntries()
+        .find((e) => e.name === dir)
+        ?.children?.some((c) => c.file),
+      `${dir}/ holds no image`,
+    );
+});
+
 test("entries other than plain .js, .json or .svg files are refused", () => {
   const entries = [
     { name: "ok.js", file: true },
