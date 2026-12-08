@@ -620,9 +620,13 @@ test("the 15 image titles are the validated ones, the same in light/ and dark/",
 /** The 'needs you' reds (light, dark): only the flag-up ships carry them (owner decision, 2026-12-08). */
 const NEEDS_YOU_RED = ["#d93a40", "#ff5a60"];
 
-/** True when a hex colour is a strong red: hue within 15 degrees of 0, saturation of at least 0.5. */
+/** True when a hex colour is a strong red: hue within 15 degrees of 0 (the warmest legit colour is at 28), saturation of at least 0.5. */
 function isStrongRed(hex) {
-  const h = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+  // 3 and 4 digits double each digit; the alpha (the 4th or the last 2 digits) is set aside.
+  const h =
+    hex.length <= 4
+      ? [...hex.slice(0, 3)].map((c) => c + c).join("")
+      : hex.slice(0, 6);
   const [r, g, b] = [0, 2, 4].map(
     (i) => Number.parseInt(h.slice(i, i + 2), 16) / 255,
   );
@@ -647,7 +651,9 @@ export function redViolations(files) {
     const has = low.includes(NEEDS_YOU_RED[m[1] === "light" ? 0 : 1]);
     if (m[2] === "flag" && !has) out.push(`${name}: no red pennant`);
     const colours = [
-      ...low.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f])/g),
+      ...low.matchAll(
+        /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})(?![0-9a-f])/g,
+      ),
     ];
     if (m[2] !== "flag" && colours.some((c) => isStrongRed(c[1])))
       out.push(`${name}: red on a ship that does not need you`);
@@ -671,6 +677,9 @@ test("a red on a non-flag ship, or none on a flag-up ship, is refused with its f
       "light/ship-port-1.svg": '<polygon fill="#d93a41"/>',
       "dark/ship-port-2.svg": '<polygon fill="#d34"/>',
       "light/ship-port-2.svg": '<polygon fill="#8b5a2b"/>',
+      "dark/ship-anchor-2.svg": '<polygon fill="#d93a40ff"/>',
+      "dark/ship-anchor-1.svg": '<polygon fill="#d34f"/>',
+      "light/ship-sail-1.svg": '<polygon fill="#8b5a2bff"/>',
     }),
     [
       "light/ship-anchor-1.svg: red on a ship that does not need you",
@@ -678,6 +687,8 @@ test("a red on a non-flag ship, or none on a flag-up ship, is refused with its f
       "dark/ship-sail-2.svg: red on a ship that does not need you",
       "light/ship-port-1.svg: red on a ship that does not need you",
       "dark/ship-port-2.svg: red on a ship that does not need you",
+      "dark/ship-anchor-2.svg: red on a ship that does not need you",
+      "dark/ship-anchor-1.svg: red on a ship that does not need you",
     ],
   );
 });
