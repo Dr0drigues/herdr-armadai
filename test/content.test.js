@@ -591,6 +591,46 @@ test("the 16 image titles are the validated ones, the same in light/ and dark/",
   assert.deepEqual(titleViolations(readMod()), []);
 });
 
+/** The 'needs you' reds (light, dark): only the flag-up ships carry them (Dimitri, 2026-12-08). */
+const NEEDS_YOU_RED = ["#d93a40", "#ff5a60"];
+
+/** One line per ship image that is not flag-up yet holds a 'needs you' red, or per flag-up one that lacks it. */
+export function redViolations(files) {
+  const out = [];
+  for (const [name, text] of Object.entries(files)) {
+    const m = /^(light|dark)\/ship-(\w+)-\d\.svg$/.exec(name);
+    if (!m) continue;
+    const low = text.toLowerCase();
+    const has = low.includes(NEEDS_YOU_RED[m[1] === "light" ? 0 : 1]);
+    if (m[2] === "flag" && !has) out.push(`${name}: no red pennant`);
+    if (m[2] !== "flag" && NEEDS_YOU_RED.some((r) => low.includes(r)))
+      out.push(`${name}: red on a ship that does not need you`);
+  }
+  return out;
+}
+
+test("only the flag-up ships hold the 'needs you' red", () => {
+  const files = readMod();
+  assert.equal(Object.keys(files).filter((n) => /\/ship-/.test(n)).length, 16);
+  assert.deepEqual(redViolations(files), []);
+});
+
+test("a red on a non-flag ship, or none on a flag-up ship, is refused with its file", () => {
+  assert.deepEqual(
+    redViolations({
+      "light/ship-anchor-1.svg": '<polygon fill="#d93a40"/>',
+      "dark/ship-flag-1.svg": '<polygon fill="#f5b83d"/>',
+      "dark/ship-sail-2.svg": '<circle fill="#FF5A60"/>',
+      "light/ship-flag-2.svg": '<polygon fill="#d93a40"/>',
+    }),
+    [
+      "light/ship-anchor-1.svg: red on a ship that does not need you",
+      "dark/ship-flag-1.svg: no red pennant",
+      "dark/ship-sail-2.svg: red on a ship that does not need you",
+    ],
+  );
+});
+
 test("an unvalidated, missing or differing image title is refused with its file", () => {
   const img = (t) => `<svg xmlns="x"><title>${t}</title></svg>`;
   const files = (light, dark) => ({
