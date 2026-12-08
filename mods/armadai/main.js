@@ -26,6 +26,7 @@ import {
   fuseFrames,
   ICONS,
   shipFrames,
+  shipMotion,
   trailWidth,
 } from "./frames.js";
 import {
@@ -344,6 +345,7 @@ export default class ModView extends View {
       .h(SHIP_H + BOB_PX);
     const frames = shipFrames(status, dark);
     if (frames === null) return box;
+    const motion = shipMotion(status);
     return box.child(
       div()
         .absolute()
@@ -351,14 +353,18 @@ export default class ModView extends View {
         .left(0)
         .w(SHIP_W)
         .h(SHIP_H)
-        .loop("top", { from: 0, to: BOB_PX, period: ANIM.bob })
+        .when(motion.includes("bob"), (el) =>
+          el.loop("top", { from: 0, to: BOB_PX, period: ANIM.bob }),
+        )
         .child(picture(frames[0], SHIP_W, SHIP_H).absolute().top(0).left(0))
-        .child(
-          picture(frames[1], SHIP_W, SHIP_H)
-            .absolute()
-            .top(0)
-            .left(0)
-            .loop("opacity", { from: 0, to: 1, period: ANIM.fade }),
+        .when(motion.includes("fade"), (el) =>
+          el.child(
+            picture(frames[1], SHIP_W, SHIP_H)
+              .absolute()
+              .top(0)
+              .left(0)
+              .loop("opacity", { from: 0, to: 1, period: ANIM.fade }),
+          ),
         ),
     );
   }

@@ -7,6 +7,19 @@ export const SHIPS = {
   blocked: "flag",
   done: "port",
 };
+/** The motions of a ship by status: only a ship that works or waits moves, so a panel with none runs no `.loop` (Q20). */
+export const MOTION = {
+  idle: [],
+  working: ["fade", "bob", "waves"],
+  blocked: ["fade"],
+  done: [],
+};
+
+/** The motions of a ship in this status; `[]` for an unknown status. */
+export function shipMotion(status) {
+  return Object.hasOwn(MOTION, status) ? MOTION[status] : [];
+}
+
 /** Loop periods in ms. The only animations the views play (CPU bound, Q16); Herdr's minimum is 100. */
 export const ANIM = { fade: 1600, bob: 2400, waves: 3000, spark: 800 };
 /** A working ship drifts up to DRIFT_MAX_PX, which it reaches after DRIFT_FULL_MS in the state. */
