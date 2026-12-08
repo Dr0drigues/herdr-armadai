@@ -528,6 +528,33 @@ test("the rules read the .svg files of light/ and dark/ as well as the root", ()
   ]);
 });
 
+/** The closed list of the mod's .js files: a file added to the folder (a test double, say) turns the test red. */
+const MOD_JS = [
+  "agents.js",
+  "armadai-chart.js",
+  "armadai-contract.js",
+  "armadai-detect.js",
+  "armadai-flows.js",
+  "armadai-lines.js",
+  "armadai-name.js",
+  "frames.js",
+  "host.js",
+  "labels.js",
+  "main.js",
+  "metrics.js",
+  "sessions.js",
+  "transcript.js",
+];
+
+test("the mod folder holds exactly the known .js files", () => {
+  assert.deepEqual(
+    Object.keys(readMod())
+      .filter((n) => n.endsWith(".js"))
+      .sort(),
+    MOD_JS,
+  );
+});
+
 test("the mod folder is read and holds the core files", () => {
   const names = Object.keys(readMod());
   for (const n of [
@@ -545,7 +572,7 @@ test("the mod folder has no violation", () => {
   assert.deepEqual(formViolations(readMod()), []);
 });
 
-/** The validated image titles (Q19, Dimitri, 2026-12-08): the same in light/ and dark/. */
+/** The validated image titles (Q19, 2026-12-08): the same in light/ and dark/. */
 export const IMAGE_TITLES = {
   "ship-anchor-1.svg": "Ship at anchor",
   "ship-anchor-2.svg": "Ship at anchor, second frame",
@@ -590,10 +617,27 @@ test("the 15 image titles are the validated ones, the same in light/ and dark/",
   assert.deepEqual(titleViolations(readMod()), []);
 });
 
-/** The 'needs you' reds (light, dark): only the flag-up ships carry them (Dimitri, 2026-12-08). */
+/** The 'needs you' reds (light, dark): only the flag-up ships carry them (owner decision, 2026-12-08). */
 const NEEDS_YOU_RED = ["#d93a40", "#ff5a60"];
 
-/** One line per ship image that is not flag-up yet holds a 'needs you' red, or per flag-up one that lacks it. */
+/** True when a hex colour is a strong red: hue within 15 degrees of 0, saturation of at least 0.5. */
+function isStrongRed(hex) {
+  const h = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+  const [r, g, b] = [0, 2, 4].map(
+    (i) => Number.parseInt(h.slice(i, i + 2), 16) / 255,
+  );
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0 || max !== r) return false;
+  const sat = d / (1 - Math.abs(2 * l - 1));
+  let hue = (60 * (g - b)) / d;
+  if (hue < 0) hue += 360;
+  return sat >= 0.5 && (hue <= 15 || hue >= 345);
+}
+
+/** One line per ship image that is not flag-up yet holds a strong red, or per flag-up one that lacks the pennant red. */
 export function redViolations(files) {
   const out = [];
   for (const [name, text] of Object.entries(files)) {
@@ -602,7 +646,10 @@ export function redViolations(files) {
     const low = text.toLowerCase();
     const has = low.includes(NEEDS_YOU_RED[m[1] === "light" ? 0 : 1]);
     if (m[2] === "flag" && !has) out.push(`${name}: no red pennant`);
-    if (m[2] !== "flag" && NEEDS_YOU_RED.some((r) => low.includes(r)))
+    const colours = [
+      ...low.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f])/g),
+    ];
+    if (m[2] !== "flag" && colours.some((c) => isStrongRed(c[1])))
       out.push(`${name}: red on a ship that does not need you`);
   }
   return out;
@@ -621,11 +668,16 @@ test("a red on a non-flag ship, or none on a flag-up ship, is refused with its f
       "dark/ship-flag-1.svg": '<polygon fill="#f5b83d"/>',
       "dark/ship-sail-2.svg": '<circle fill="#FF5A60"/>',
       "light/ship-flag-2.svg": '<polygon fill="#d93a40"/>',
+      "light/ship-port-1.svg": '<polygon fill="#d93a41"/>',
+      "dark/ship-port-2.svg": '<polygon fill="#d34"/>',
+      "light/ship-port-2.svg": '<polygon fill="#8b5a2b"/>',
     }),
     [
       "light/ship-anchor-1.svg: red on a ship that does not need you",
       "dark/ship-flag-1.svg: no red pennant",
       "dark/ship-sail-2.svg: red on a ship that does not need you",
+      "light/ship-port-1.svg: red on a ship that does not need you",
+      "dark/ship-port-2.svg: red on a ship that does not need you",
     ],
   );
 });
