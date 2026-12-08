@@ -159,11 +159,11 @@ test("a watch event that fires does not move a pose: only the 3 s refresh does",
   const before = pose();
   // A watch that resolves once (the state folder changed), then stays pending; the task is run to its end.
   let fired = false;
-  globalThis.__host.watchFolder = () =>
-    Object.assign(
-      fired ? new Promise(() => {}) : ((fired = true), Promise.resolve()),
-      { cancel() {} },
-    );
+  globalThis.__host.watchFolder = () => {
+    const delivered = fired ? new Promise(() => {}) : Promise.resolve();
+    fired = true;
+    return Object.assign(delivered, { cancel() {} });
+  };
   const tasks = [];
   const cx = {
     timer: { every() {} },
