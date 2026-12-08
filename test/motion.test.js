@@ -142,6 +142,42 @@ test("the spark of a running command alternates; a finished command never has on
   );
 });
 
+test("a watch event that fires does not move a pose: only the 3 s refresh does", async () => {
+  await loops(["working"], ["c0"]);
+  const view = globalThis.__lastView;
+  const pose = () => {
+    globalThis.__calls = [];
+    view.render();
+    const c = globalThis.__calls;
+    globalThis.__calls = undefined;
+    return [
+      placeOf(c, /ship-sail/).top,
+      placeOf(c, /waves/).left,
+      placeOf(c, /spark/) !== null,
+    ];
+  };
+  const before = pose();
+  // A watch that resolves once (the state folder changed), then stays pending; the task is run to its end.
+  let fired = false;
+  globalThis.__host.watchFolder = () =>
+    Object.assign(
+      fired ? new Promise(() => {}) : ((fired = true), Promise.resolve()),
+      { cancel() {} },
+    );
+  const tasks = [];
+  const cx = {
+    timer: { every() {} },
+    spawn: (f) => tasks.push(f(cx).catch(() => {})),
+    notify() {},
+  };
+  view.armWatch("/root", cx);
+  await Promise.all(tasks);
+  assert.ok(fired, "the watch event was delivered");
+  assert.deepEqual(pose(), before);
+  view.refresh({ spawn() {}, notify() {} });
+  assert.notDeepEqual(pose(), before, "the refresh does move it");
+});
+
 /** The calls of one render of these statuses, in the evaluation order of the view. */
 async function calls(statuses, dark = false) {
   await loops(statuses);

@@ -158,7 +158,13 @@ export function themeViolations(name, raw) {
   for (const api of ["setInterval", "setTimeout"])
     if (new RegExp(`\\b${api}\\b`).test(code))
       out.push(`${name}: forbidden ${api}`);
-  if (/\btimer\b/.test(timers))
+  // Exactly the two refresh timers at most: a third one, even of the same form, could advance a pose between refreshes.
+  const twice =
+    name === "main.js" &&
+    ["REFRESH_MS", "CLAUDE_MS"].some(
+      (k) => code.split(`cx.timer.every(${k},`).length > 2,
+    );
+  if (/\btimer\b/.test(timers) || twice)
     out.push(
       `${name}: timer other than cx.timer.every(REFRESH_MS, or cx.timer.every(CLAUDE_MS, in main.js`,
     );
@@ -863,6 +869,17 @@ test("main.js keeps its two refresh timers; comments about timers are not code",
     "const now = Date.now();",
   ].join("\n");
   assert.deepEqual(themeViolations("main.js", src), []);
+});
+
+test("a second timer of an allowed form is refused: main.js holds at most one of each", () => {
+  const one = "cx.timer.every(REFRESH_MS, (cx) => this.refresh(cx));";
+  const two = "cx.timer.every(CLAUDE_MS, (cx) => this.refreshClaude(cx));";
+  assert.deepEqual(themeViolations("main.js", `${one}\n${two}`), []);
+  for (const src of [
+    `${one}\n${two}\ncx.timer.every(REFRESH_MS, () => { this.ticks += 1; });`,
+    `${one}\n${two}\ncx.timer.every(CLAUDE_MS, f);`,
+  ])
+    assert.deepEqual(themeViolations("main.js", src), [timerMsg("main.js")]);
 });
 
 test("a timer other than the two refresh forms is refused, in main.js and everywhere else", () => {
